@@ -230,6 +230,35 @@ _output_digests:
     && cat "$BB_BUILD_DIGESTFILE" \
     || echo "No digest file"
 
+# Update the test schema files from the schemas listed on the BlueBuild schema site, optionally passing a different schema URL, such as a preview deployment
+update-test-schemas schema_url="https://schema.blue-build.org":
+  #!/usr/bin/env bash
+  set -euo pipefail
+
+  base_url="{{schema_url}}"
+  base_url="${base_url%/}"
+
+  # The schema site index page links every schema file it serves
+  curl --fail --silent --show-error --location "${base_url}/" \
+    | grep -o 'href="[^"]*\.json"' \
+    | sed 's/href="//; s/"$//; s|^/||' \
+    | while IFS= read -r rel; do
+        echo "Updating ${rel}"
+        file="test-files/schema/${rel}"
+        tmp="${file}.tmp"
+        mkdir -p "$(dirname "${file}")"
+        # The site answers missing files with an HTML page and a 200 status,
+        # so validate the download before replacing the test file
+        if ! curl --fail --silent --show-error --location \
+          --output "${tmp}" "${base_url}/${rel}" \
+          || ! jq empty "${tmp}"; then
+          rm -f "${tmp}"
+          echo "Failed updating ${rel} from ${base_url}/${rel}" >&2
+          exit 1
+        fi
+        mv "${tmp}" "${file}"
+      done
+
 # Run all integration tests
 integration-tests: generate-test-secret test-docker-build test-empty-files-build test-arm64-build test-podman-build test-buildah-build test-generate-iso-image test-generate-iso-recipe test-multiplatform
 
