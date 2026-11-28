@@ -90,8 +90,12 @@ watch-lint:
 watch-lint-all-features:
   cargo watch -c -x 'clippy --all-features'
 
-# Build the images and store locally
+# Build the images
 image-build:
+  earth --platform native --ci -P +build-images
+
+# Build the images and store locally
+image-build-output:
   earth --output --platform native --ci -P +build-images
 
 image-prebuild:
