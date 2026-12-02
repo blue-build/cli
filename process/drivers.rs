@@ -442,7 +442,9 @@ impl SigningDriver for Driver {
 
 impl InspectDriver for Driver {
     fn get_metadata(opts: GetMetadataOpts) -> Result<ImageMetadata> {
-        OciClientDriver::get_metadata(opts)
+        blue_build_utils::retry(2, Duration::from_secs(5), || {
+            OciClientDriver::get_metadata(opts)
+        })
     }
 }
 
