@@ -22,6 +22,7 @@ env:
 jobs:
   latest-detection:
     runs-on: ubuntu-latest
+    environment: signing
     permissions:
       contents: read
     outputs:
@@ -40,7 +41,7 @@ jobs:
         env:
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ github.token }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
         run: |
           CARGO_PACKAGE_VERSION="v$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "blue-build") .version')"
           LATEST="false"
@@ -67,5 +68,7 @@ jobs:
       ref: ${{ github.ref }}
       is_tag: true
       is_latest: ${{ fromJSON(needs.latest-detection.outputs.latest) }}
+      trusted: true
     secrets:
-      SIGNING_SECRET: ${{ secrets.SIGNING_SECRET }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}

@@ -23,8 +23,10 @@ jobs:
     with:
       repo: ${{ github.repository }}
       ref: main
+      trusted: true
     secrets:
-      SIGNING_SECRET: ${{ secrets.SIGNING_SECRET }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
   test:
     uses: $/.github/workflows/test.yml
     permissions:

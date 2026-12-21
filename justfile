@@ -112,6 +112,7 @@ image-publish: && image-digest
 image-sign-publish: && image-digest
   earth \
     --secret COSIGN_PRIVATE_KEY \
+    {{ cosign_password_secret }} \
     --secret GH_ACTOR \
     --secret GH_TOKEN \
     --push --ci -P +build-images-all \
@@ -121,6 +122,7 @@ image-sign-publish: && image-digest
 tagged-image-sign-publish: && (image-digest "--TAGGED=true")
   earth \
     --secret COSIGN_PRIVATE_KEY \
+    {{ cosign_password_secret }} \
     --secret GH_ACTOR \
     --secret GH_TOKEN \
     --push --ci -P +build-images-all \
@@ -131,6 +133,7 @@ tagged-image-sign-publish: && (image-digest "--TAGGED=true")
 latest-tagged-image-sign-publish: && (image-digest "--TAGGED=true" "--LATEST=true")
   earth \
     --secret COSIGN_PRIVATE_KEY \
+    {{ cosign_password_secret }} \
     --secret GH_ACTOR \
     --secret GH_TOKEN \
     --push --ci -P +build-images-all \
@@ -198,6 +201,12 @@ should_not_sign := if env('COSIGN_PRIVATE_KEY', '') == '' {
   '--no-sign'
 } else {
   ''
+}
+
+cosign_password_secret := if env('COSIGN_PASSWORD', '') != '' {
+  '--secret COSIGN_PASSWORD'
+} else {
+  '--secret COSIGN_PASSWORD='
 }
 
 project_path := `git remote get-url origin \

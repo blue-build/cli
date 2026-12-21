@@ -14,7 +14,7 @@ on:
         type: boolean
     secrets:
       TEST_SIGNING_SECRET:
-        required: true
+        required: false
         description: The cosign private key used to sign images for tests
 env:
   FORCE_COLOR: 1
