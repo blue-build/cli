@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.43-rc.1] - 2026-12-22
+
+### Bug Fixes
+
+- Don't cat digest file if not pushing
+- Clippy lints
+- Have fork builds not output the built images to the builder's local storage
+- Add support for non-semver version number (#921)
+- Create a separate build-images-pr-fork to better seperate permissions
+- Migrate fork-build logic out of build.yml
+- Remove explicit permission for test
+- Remove extra permissions in test.yml
+- Add back the permissions
+
+### Documentation
+
+- Fix typo in README (throught -> through) (#917)
+
+### Features
+
+- Generate SLSA v1 build provenance (#916)
+- Retry pulling image metadata (#920)
+
+### Miscellaneous Tasks
+
+- Link log verbosity to chunkah
+- Update rust deps with open CVEs (#918)
+- Upgrade various other deps (#919)
+- Upgrade jsonschema (#863)
+- Filter h2 crate logs
+
+## [0.9.42] - 2026-11-08
+
+### Miscellaneous Tasks
+
+- Release
+
 ## [0.9.42-rc.1] - 2026-11-08
 
 ### Bug Fixes
