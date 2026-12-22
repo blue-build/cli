@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.43-rc.2] - 2026-12-22
+
+### Bug Fixes
+
+- Remove concurrency for push-provenance workflow
+
 ## [0.9.43-rc.1] - 2026-12-22
 
 ### Bug Fixes
@@ -32,6 +38,7 @@ All notable changes to this project will be documented in this file.
 - Upgrade various other deps (#919)
 - Upgrade jsonschema (#863)
 - Filter h2 crate logs
+- Release
 
 ## [0.9.42] - 2026-11-08
 
