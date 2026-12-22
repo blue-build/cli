@@ -73,6 +73,7 @@ pre-release-replacements = [
 ]
 
 [dependencies]
+async-trait = "=0.1.92"
 blue-build-recipe = { version = "=0.9.42", path = "./recipe" }
 blue-build-template = { version = "=0.9.42", path = "./template" }
 blue-build-utils = { version = "=0.9.42", path = "./utils" }
@@ -81,7 +82,7 @@ clap-verbosity-flag = "=3.0.4"
 clap_complete = "=4.6.9"
 clap_complete_nushell = "=4.6.2"
 fuzzy-matcher = "=0.3.7"
-jsonschema = "=0.30.0"
+jsonschema = { version = "=0.50.1", features = ["resolve-async"] }
 open = "=5.4.1"
 os_info = "=3.15.0"
 requestty = { version = "=0.6.3", features = ["macros", "termion"] }
