@@ -10,10 +10,6 @@ on:
         type: string
         required: true
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
   push-attestation:
     name: Push provenance attestation
