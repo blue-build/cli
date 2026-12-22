@@ -7,9 +7,6 @@ on:
       repo:
         required: true
         type: string
-      fork_pr:
-        default: false
-        type: boolean
       is_tag:
         default: false
         type: boolean
@@ -35,7 +32,6 @@ permissions: {}
 
 jobs:
   arm64-prebuild:
-    if: ${{ ! inputs.fork_pr }}
     timeout-minutes: 20
     runs-on: ubuntu-24.04-arm
     permissions:
@@ -69,7 +65,6 @@ jobs:
           just image-prebuild-publish
 
   amd64-prebuild:
-    if: ${{ ! inputs.fork_pr }}
     timeout-minutes: 20
     runs-on: ubuntu-latest
     permissions:
@@ -105,7 +100,7 @@ jobs:
           just image-prebuild-publish
 
   build-images:
-    if: ${{ inputs.trusted && ! inputs.fork_pr }}
+    if: ${{ inputs.trusted }}
     permissions:
       packages: write # push images to ghcr
     timeout-minutes: 60
@@ -189,7 +184,7 @@ jobs:
           echo "digest_list=${digest_list_csv}" >>"${GITHUB_OUTPUT}"
 
   build-images-pr:
-    if: ${{ ! inputs.trusted && ! inputs.fork_pr }}
+    if: ${{ ! inputs.trusted }}
     permissions:
       packages: write # push images to ghcr
     timeout-minutes: 60
@@ -239,40 +234,6 @@ jobs:
           else
             just image-publish
           fi
-
-  build-images-pr-fork:
-    if: ${{ inputs.fork_pr }}
-    permissions:
-      contents: read
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Maximize build space
-        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
-        with:
-          skip-if-available: "64G"
-
-      - uses: EarthBuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
-        with:
-          use-cache: false
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8 # v4.2.0
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      # Setup repo and add caching
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-      - name: Run fork build
-        run: |
-          just image-build
 
   # Generate SLSA v1 level 3 build provenance attestation
   provenance:
