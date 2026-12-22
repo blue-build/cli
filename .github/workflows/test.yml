@@ -23,8 +23,6 @@ env:
 
 permissions:
   contents: read # read repo contents
-  packages: write # write test package to ghcr
-  id-token: write # docker auth
 
 jobs:
   test:
