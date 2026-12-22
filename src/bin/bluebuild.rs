@@ -40,6 +40,7 @@ fn main() {
                 ("oci_client", LevelFilter::Off),
                 ("rustls", LevelFilter::Off),
                 ("mio", LevelFilter::Off),
+                ("h2", LevelFilter::Off),
             ]
         })
         .log_out_dir(args.log_out.clone())
