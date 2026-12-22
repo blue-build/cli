@@ -7,12 +7,15 @@
       "managerFilePatterns": [
         "/^Earthfile$/",
         "/^utils/src/constants\\.rs$/",
-        "/^process/drivers/traits\\.rs$/"
+        "/^process/drivers/traits\\.rs$/",
+        "/^\\.github/workflows/push-provenance\\.yml$/",
+        "/^\\.github/workflows/build\\.yml$/"
       ],
       "matchStrings": [
         "// renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+pub const [A-Z0-9_]+_VERSION: &str = \"(?<currentValue>[^\"]+)\";",
         "// renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+(?:pub\\s+)?const [A-Z0-9_]+: &str = \"[^\"]+:v(?<currentValue>[0-9][^\"]*)\";",
-        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+FROM [^\\s]+:v(?<currentValue>[0-9][^\\s]+)"
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+FROM [^\\s]+:v(?<currentValue>[0-9][^\\s]+)",
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+version: v(?<currentValue>[0-9][^\\s]+)"
       ],
       "extractVersionTemplate": "^v(?<version>.*)$"
     },
