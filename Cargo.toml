@@ -79,7 +79,7 @@ blue-build-template = { version = "=0.9.43-rc.1", path = "./template" }
 blue-build-utils = { version = "=0.9.43-rc.1", path = "./utils" }
 blue-build-process-management = { version = "=0.9.43-rc.1", path = "./process" }
 clap-verbosity-flag = "=3.0.4"
-clap_complete = "=4.6.9"
+clap_complete = "=4.6.12"
 clap_complete_nushell = "=4.6.2"
 fuzzy-matcher = "=0.3.7"
 jsonschema = { version = "=0.50.1", features = ["resolve-async"] }
