@@ -2,11 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.43-rc.3] - 2026-12-23
+
+### Bug Fixes
+
+- Update the oras version for push-attestation
+- Remove preceding v for oras version
+
+### Miscellaneous Tasks
+
+- Add some versions to track in github workflow files
+
 ## [0.9.43-rc.2] - 2026-12-22
 
 ### Bug Fixes
 
 - Remove concurrency for push-provenance workflow
+
+### Miscellaneous Tasks
+
+- Release
 
 ## [0.9.43-rc.1] - 2026-12-22
 
