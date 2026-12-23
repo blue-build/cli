@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous Tasks
 
 - Add some versions to track in github workflow files
+- Release
 
 ## [0.9.43-rc.2] - 2026-12-22
 
