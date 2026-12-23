@@ -21,7 +21,7 @@ jobs:
         uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
         with:
           # renovate: datasource=github-releases depName=oras-project/oras
-          version: v1.5.0
+          version: 1.5.0
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
