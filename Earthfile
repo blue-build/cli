@@ -282,7 +282,7 @@ modify-installer:
 
 cosign:
     # renovate: datasource=github-releases depName=sigstore/cosign
-    FROM ghcr.io/sigstore/cosign/cosign:v3.1.4
+    FROM ghcr.io/sigstore/cosign/cosign:v3.1.6
     SAVE ARTIFACT /ko-app/cosign
 
 digest:
