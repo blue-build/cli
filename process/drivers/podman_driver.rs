@@ -233,7 +233,7 @@ impl BuildDriver for PodmanDriver {
                 ],
                 _ => [],
             },
-            match opts.cache_from.as_ref() {
+            match opts.cache_to.as_ref() {
                 Some(cache_to) if !opts.squash => [
                     "--cache-to",
                     format!(
@@ -545,6 +545,8 @@ impl PostBuildDriver for PodmanDriver {
         let build_opts_base = BuildOpts::builder()
             .containerfile(opts.containerfile.as_ref())
             .squash(opts.squash)
+            .maybe_cache_from(opts.cache_from)
+            .maybe_cache_to(opts.cache_to)
             .secrets(opts.secrets)
             .privileged(opts.privileged);
 
