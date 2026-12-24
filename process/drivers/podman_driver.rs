@@ -81,7 +81,6 @@ impl PodmanDriver {
             c
         }
         .build_status(&image, "Copying image to root container store")
-        // .status()
         .into_diagnostic()?;
 
         if status.success().not() {

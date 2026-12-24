@@ -8,10 +8,15 @@ use std::{
     time::Duration,
 };
 
-use blue_build_utils::{colors::gen_random_ansi_color, get_env_var};
+use blue_build_utils::{
+    colors::gen_random_ansi_color,
+    constants::{SUDO_ASKPASS, SUDO_PROMPT},
+    get_env_var, has_env_var,
+};
 use bon::Builder;
 use chrono::Local;
 use colored::{ColoredString, Colorize, control::ShouldColorize};
+use comlexr::cmd;
 use indicatif::{MultiProgress, ProgressBar};
 use indicatif_log_bridge::LogWrapper;
 use log::{Level, LevelFilter, Record, warn};
@@ -217,6 +222,11 @@ impl CommandLogging for Command {
         U: AsRef<str>,
     {
         fn inner(mut command: Command, image_ref: &str, message: &str) -> Result<ExitStatus> {
+            if !validate_sudo_credentials(&command) {
+                // Run with inherited stdio so any further prompt stays visible.
+                return command.status();
+            }
+
             let ansi_color = gen_random_ansi_color();
             let name = color_str(image_ref, ansi_color);
             let short_name = color_str(shorten_name(image_ref), ansi_color);
@@ -250,6 +260,11 @@ impl CommandLogging for Command {
         D: Into<String>,
     {
         fn inner(mut command: Command, header: &str, message: String) -> Result<ExitStatus> {
+            if !validate_sudo_credentials(&command) {
+                // Run with inherited stdio so any further prompt stays visible.
+                return command.status();
+            }
+
             let ansi_color = gen_random_ansi_color();
             let header = color_str(header, ansi_color);
             let (reader, writer) = std::io::pipe()?;
@@ -268,6 +283,62 @@ impl CommandLogging for Command {
         }
         inner(self, header.as_ref(), message.into())
     }
+}
+
+/// Validates (or refreshes) cached `sudo` credentials before the command's
+/// output is captured behind a progress spinner.
+///
+/// `sudo` writes its password prompt to stderr without a trailing newline,
+/// so a line-based pipe reader would never display it while the spinner
+/// keeps redrawing the terminal. Running `sudo -v` first, with inherited
+/// stdio, makes the prompt visible to the user, and caches the credentials
+/// (per user and terminal) so the command itself won't prompt again.
+///
+/// Returns `false` if the credentials could not be validated (e.g. the user
+/// canceled the prompt), in which case callers should run the command with
+/// inherited stdio instead of capturing its output, so that any further
+/// prompt remains visible.
+fn validate_sudo_credentials(command: &Command) -> bool {
+    if command.get_program() != "sudo" {
+        return true;
+    }
+
+    // Mirror the `sudo_cmd!` macro's askpass handling so the
+    // pre-check prompts the same way the command would.
+    let askpass = has_env_var(SUDO_ASKPASS);
+    let prompt = sudo_prompt_arg(command).unwrap_or_else(|| SUDO_PROMPT.to_string());
+    let mut check = cmd!(
+        "sudo",
+        "-v",
+        if askpass => ["-A", "-p", prompt],
+    );
+
+    match check.status() {
+        Ok(status) if status.success() => true,
+        Ok(status) => {
+            warn!(
+                "Failed to validate sudo credentials ({status}); the command will run with inherited output"
+            );
+            false
+        }
+        Err(e) => {
+            warn!("Failed to run the sudo credential pre-check: {e}");
+            false
+        }
+    }
+}
+
+/// Returns the custom prompt string (`-p`) passed to a `sudo` command, if any.
+fn sudo_prompt_arg(command: &Command) -> Option<String> {
+    let mut args = command.get_args();
+    while let Some(arg) = args.next() {
+        if arg == "-p" {
+            return args
+                .next()
+                .map(|prompt| prompt.to_string_lossy().into_owned());
+        }
+    }
+    None
 }
 
 #[derive(Debug, Builder)]
@@ -469,5 +540,37 @@ where
             .to_string()
     } else {
         text.as_ref().to_string()
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use comlexr::cmd;
+
+    use super::{sudo_prompt_arg, validate_sudo_credentials};
+
+    #[test]
+    fn test_validate_sudo_credentials_skips_non_sudo() {
+        let command = cmd!("podman", "image", "scp", "src@localhost::dest");
+        assert!(validate_sudo_credentials(&command));
+    }
+
+    #[test]
+    fn test_sudo_prompt_arg() {
+        let command = cmd!(
+            "sudo",
+            "-A",
+            "-p",
+            "password needed to run podman as privileged",
+            "--preserve-env",
+            "podman",
+        );
+        assert_eq!(
+            sudo_prompt_arg(&command),
+            Some("password needed to run podman as privileged".to_string())
+        );
+
+        let command = cmd!("sudo", "--preserve-env", "podman");
+        assert_eq!(sudo_prompt_arg(&command), None);
     }
 }
