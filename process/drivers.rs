@@ -287,11 +287,8 @@ fn get_version_run_image(oci_ref: &Reference) -> Result<Version> {
     );
     progress.enable_steady_tick(Duration::from_millis(100));
 
-    let should_remove = if matches!(Driver::get_run_driver(), RunDriverType::Docker) {
-        !Driver::list_images(false)?.contains(oci_ref)
-    } else {
-        false
-    };
+    let should_remove = matches!(Driver::get_run_driver(), RunDriverType::Docker)
+        && !Driver::list_images(false)?.contains(oci_ref);
 
     let output = Driver::run_output(
         RunOpts::builder()
