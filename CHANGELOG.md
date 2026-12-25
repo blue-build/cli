@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.44] - 2026-12-25
+
+### Bug Fixes
+
+- Make space for the sudo password prompt
+- Default to server variant to allow user creation
+- Push layer cache when chunkah is used
+- Rewrite if/else as logical && expression
+
+### Miscellaneous Tasks
+
+- Have test-container-podman-chunkah also squash
+
+## [0.9.43] - 2026-12-23
+
+### Miscellaneous Tasks
+
+- Release
+
 ## [0.9.43-rc.3] - 2026-12-23
 
 ### Bug Fixes
