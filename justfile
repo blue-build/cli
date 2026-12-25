@@ -519,7 +519,7 @@ test-container-podman-build: \
 test-container-podman-chunkah: \
   generate-test-secret \
   (exec-cli-container "bluebuild" "build" "-B" \
-    "podman" "-vv" "--chunkah" "recipes/recipe-chunkah.yml")
+    "podman" "-vv" "--chunkah" "--squash" "recipes/recipe-chunkah.yml")
 
 # Run a cli container using the podman build driver with build-chunked-oci
 test-container-podman-build-chunked-oci: \
