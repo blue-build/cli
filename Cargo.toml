@@ -31,7 +31,7 @@ reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"]
 rstest = "=0.26.1"
 semver = "=1.0.28"
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 serde_yaml = { version = "=0.10.7", package = "yaml_serde" }
 shadow-rs = { version = "=2.0.0", default-features = false }
 structstruck = "=0.5.1"
@@ -128,7 +128,7 @@ pretty_assertions.workspace = true
 rstest.workspace = true
 
 [build-dependencies]
-shadow-rs = { workspace = true, default-features = true }
+shadow-rs = { workspace = true, features = ["build"] }
 
 [lints]
 workspace = true
