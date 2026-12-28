@@ -7,10 +7,9 @@ use std::{
 };
 
 use blue_build_process_management::ASYNC_RUNTIME;
-use blue_build_recipe::{FromFileList, ModuleExt, RecipeV1, StagesExt};
+use blue_build_recipe::{FromFileList, Module, ModuleExt, Recipe, RecipeGetters, Stage, StagesExt};
 use blue_build_utils::constants::{
-    MODULE_STAGE_LIST_V1_SCHEMA_URL, MODULE_V1_SCHEMA_URL, RECIPE_V1_SCHEMA_URL,
-    STAGE_V1_SCHEMA_URL,
+    MODULE_STAGE_LIST_V1_SCHEMA_URL, MODULE_V1_SCHEMA_URL, RECIPE_SCHEMA_URL, STAGE_V1_SCHEMA_URL,
 };
 use bon::Builder;
 use clap::Args;
@@ -107,7 +106,7 @@ impl BlueBuildCommand for ValidateCommand {
 impl ValidateCommand {
     async fn setup_validators(&mut self) -> Result<(), Report> {
         let (rv, sv, mv, mslv) = tokio::try_join!(
-            SchemaValidator::builder().url(RECIPE_V1_SCHEMA_URL).build(),
+            SchemaValidator::builder().url(RECIPE_SCHEMA_URL).build(),
             SchemaValidator::builder().url(STAGE_V1_SCHEMA_URL).build(),
             SchemaValidator::builder().url(MODULE_V1_SCHEMA_URL).build(),
             SchemaValidator::builder()
@@ -234,7 +233,7 @@ impl ValidateCommand {
         if let Some(err) = err {
             Err(vec![err.into()])
         } else {
-            let recipe: RecipeV1 = serde_yaml::from_str(&recipe_str)
+            let recipe = serde_yaml::from_str::<Recipe>(&recipe_str)
                 .into_diagnostic()
                 .with_context(|| {
                     format!("Unable to convert Value to Recipe for {recipe_path_display}")
@@ -242,12 +241,16 @@ impl ValidateCommand {
                 .map_err(err_vec)?;
 
             let mut errors: Vec<Report> = Vec::new();
-            if let Some(stages) = &recipe.stages_ext {
+            let stage_paths: Vec<PathBuf> = recipe
+                .get_stages()
+                .iter()
+                .filter_map(Stage::get_from_file_path)
+                .collect();
+            if !stage_paths.is_empty() {
                 debug!("Validating stages for recipe {recipe_path_display}");
 
                 errors.extend(
-                    stages
-                        .get_from_file_paths()
+                    stage_paths
                         .par_iter()
                         .map(|stage_path| {
                             debug!(
@@ -268,16 +271,16 @@ impl ValidateCommand {
             debug!("Validating modules for recipe {recipe_path_display}");
             errors.extend(
                 recipe
-                    .modules_ext
-                    .get_from_file_paths()
+                    .get_modules()
                     .par_iter()
+                    .filter_map(Module::get_from_file_path)
                     .map(|module_path| {
                         debug!(
                             "Found 'from-file' reference in {recipe_path_display} going to {}",
                             module_path.display().to_string().italic().bold()
                         );
                         self.validate_file::<ModuleExt>(
-                            module_path,
+                            &module_path,
                             &[],
                             self.module_validator.as_ref().unwrap(),
                         )

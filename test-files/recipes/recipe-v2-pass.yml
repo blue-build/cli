@@ -1,0 +1,15 @@
+---
+# yaml-language-server: $schema=https://schema.blue-build.org/recipe-v2.json
+version: 2
+base:
+  image: ghcr.io/ublue-os/silverblue-main
+metadata:
+  name: cli/test
+  description: This is my personal OS image.
+modules:
+  - type: files
+    files:
+      - source: usr
+        destination: /usr
+
+  - type: signing

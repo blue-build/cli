@@ -234,6 +234,15 @@ mod test {
         "test-files/recipes/recipe-pass.yml",
         "test-files/schema/recipe-v1.json"
     )]
+    #[case::recipe_v2(
+        "test-files/recipes/recipe-v2-pass.yml",
+        "test-files/schema/recipe-v2.json"
+    )]
+    #[case::recipe_json_v1("test-files/recipes/recipe-pass.yml", "test-files/schema/recipe.json")]
+    #[case::recipe_json_v2(
+        "test-files/recipes/recipe-v2-pass.yml",
+        "test-files/schema/recipe.json"
+    )]
     #[case::stage("test-files/recipes/stage-pass.yml", "test-files/schema/stage-v1.json")]
     #[case::stage_list(
         "test-files/recipes/stage-list-pass.yml",
