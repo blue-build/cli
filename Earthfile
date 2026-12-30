@@ -294,7 +294,7 @@ digest:
     SAVE ARTIFACT /base-image-digest
 
 version:
-    FROM docker.io/library/rust:latest@sha256:a8a5f0a1e5fe7dfe1d352591e4a1c7dd2c08fd70475cae872cf3458ba0df0546
+    FROM docker.io/library/rust:latest@sha256:6b610a3d7898d4531aee71ec90b7ac072f128c323e5719af8ff8a97fd1fbe663
 
     RUN apt-get update && apt-get install -y jq
 
