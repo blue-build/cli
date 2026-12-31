@@ -247,7 +247,7 @@ jobs:
     with:
       build-from-source: false
       # renovate: datasource=github-releases depName=slsa-framework/attester
-      version: v0.1.2
+      version: v0.1.4
       watch-jobs: build-images
       collect-artifacts: false
       subjects: ${{ needs.build-images.outputs.digest_list }}
