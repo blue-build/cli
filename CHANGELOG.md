@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.45] - 2026-12-31
+
+### Bug Fixes
+
+- Use regular sudo in run-test (#928)
+- Validate recipes through the version-dispatching recipe.json schema
+- Update rust crate reqwest to v0.13.5 (#893)
+- Update rust crate indexmap to v2.15.0 (#892)
+- Update rust crate which to v8.0.7 (#894)
+- Update rust crate askama to v0.16.1 (#895)
+- Update rust crate clap_complete to v4.6.12 (#897)
+- Update rust crate clap to v4.6.10 (#896)
+
+### Features
+
+- Add sway-atomic installer variant and make it default (#931)
+
+### Miscellaneous Tasks
+
+- Bump deps and narrow included features to resolve findings (#927)
+- Update lockfile
+
 ## [0.9.44] - 2026-12-25
 
 ### Bug Fixes
@@ -14,6 +36,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous Tasks
 
 - Have test-container-podman-chunkah also squash
+- Release
 
 ## [0.9.43] - 2026-12-23
 
