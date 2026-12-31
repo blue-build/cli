@@ -607,7 +607,7 @@ impl PostBuildDriver for PodmanDriver {
             let tmp_dir = &tmp_dir.path().display().to_string();
             let container = Self::run_detached(
                 RunOpts::builder()
-                    .image("quay.io/podman/stable:latest@sha256:d444a2600621a0e81e26259fcb79addb4bcf57a64376ce32d91410aa31e28927")
+                    .image("quay.io/podman/stable:latest@sha256:614c2fddbebc03081155854585c7ddbea790c745d7b1ebcec0fe291bb1178804")
                     .pull(true)
                     .privileged(true)
                     .rootless(true)
