@@ -4,6 +4,15 @@ name: ${BB_TEST_IMAGE_NAME:-cli}/test-rechunk
 description: This is my personal OS image.
 base-image: quay.io/fedora/fedora-bootc
 image-version: latest
+mounts:
+  - type: cache
+    sharing: shared
+    id: shared-cache
+    destination: /var/cache/shared
+  - type: cache
+    sharing: locked
+    id: locked-cache
+    destination: /var/cache/locked
 stages:
   - from-file: stages.yml
 modules:

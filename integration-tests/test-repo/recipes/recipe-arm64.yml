@@ -6,6 +6,15 @@ base-image: quay.io/fedora/fedora-bootc
 image-version: latest
 platforms:
   - linux/arm64
+mounts:
+  - type: cache
+    sharing: shared
+    id: shared-cache
+    destination: /var/cache/shared
+  - type: cache
+    sharing: locked
+    id: locked-cache
+    destination: /var/cache/locked
 stages:
   - from-file: arm-stages.yml
 modules:

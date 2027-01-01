@@ -22,6 +22,7 @@ mod akmods_info;
 mod maybe_version;
 mod module;
 mod module_ext;
+mod mount;
 mod recipe_v1;
 mod recipe_v2;
 mod stage;
@@ -31,6 +32,7 @@ pub use akmods_info::*;
 pub use maybe_version::*;
 pub use module::*;
 pub use module_ext::*;
+pub use mount::*;
 pub use recipe_v1::*;
 #[cfg(feature = "recipe-v2")]
 pub use recipe_v2::*;
@@ -71,6 +73,7 @@ pub trait RecipeGetters {
     fn get_bluebuild_version(&self) -> Option<String>;
     fn get_cosign_version(&self) -> Option<String>;
     fn get_nushell_version(&self) -> Option<String>;
+    fn get_mounts(&self) -> &[Mount];
 
     /// Get the base image reference.
     ///
@@ -332,6 +335,10 @@ impl RecipeGetters for Recipe {
 
     fn get_nushell_version(&self) -> Option<String> {
         impl_recipe!(self, get_nushell_version())
+    }
+
+    fn get_mounts(&self) -> &[Mount] {
+        impl_recipe!(self, get_mounts())
     }
 }
 

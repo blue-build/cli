@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Module, ModuleExt, RecipeGetters, RecipeSetters, Stage, StagesExt, maybe_version::MaybeVersion,
+    mount::Mount,
 };
 
 /// The build recipe.
@@ -87,6 +88,11 @@ pub struct RecipeV1 {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[builder(into)]
     pub labels: Option<HashMap<String, EnvString>>,
+
+    /// The mounts to add to the image.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    #[builder(default)]
+    pub mounts: Vec<Mount>,
 }
 
 impl RecipeGetters for RecipeV1 {
@@ -156,6 +162,10 @@ impl RecipeGetters for RecipeV1 {
             None => Some("default".to_string()),
             Some(MaybeVersion::VersionOrBranch(version)) => Some(version.to_string()),
         }
+    }
+
+    fn get_mounts(&self) -> &[Mount] {
+        &self.mounts
     }
 }
 

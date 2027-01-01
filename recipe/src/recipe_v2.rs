@@ -9,7 +9,7 @@ use oci_client::Reference;
 use serde::{Deserialize, Serialize};
 use structstruck::strike;
 
-use crate::{Module, RecipeGetters, RecipeSetters, RecipeV1, Stage};
+use crate::{Module, RecipeGetters, RecipeSetters, RecipeV1, Stage, mount::Mount};
 
 use super::{MaybeVersion, ModuleExt, StagesExt};
 
@@ -191,6 +191,10 @@ strike! {
         /// This holds the list of modules to be run on the image.
         #[serde(flatten)]
         pub modules_ext: ModuleExt,
+
+        /// The mounts to add to the image.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub mounts: Vec<Mount>,
     }
 }
 
@@ -244,6 +248,7 @@ impl From<RecipeV1> for RecipeV2 {
             },
             stages_ext: value.stages_ext,
             modules_ext: value.modules_ext,
+            mounts: value.mounts,
         }
     }
 }
@@ -338,6 +343,10 @@ impl RecipeGetters for RecipeV2 {
                 .as_ref()
                 .map(ToString::to_string)
         })
+    }
+
+    fn get_mounts(&self) -> &[Mount] {
+        &self.mounts
     }
 
     fn base_image_ref(&self) -> miette::Result<Reference> {

@@ -7,6 +7,15 @@ image-version: latest
 platforms:
   - linux/amd64
   - linux/arm64
+mounts:
+  - type: cache
+    sharing: shared
+    id: shared-cache
+    destination: /var/cache/shared
+  - type: cache
+    sharing: locked
+    id: locked-cache
+    destination: /var/cache/locked
 stages:
   - from-file: stages.yml
 modules:
