@@ -164,6 +164,7 @@ release *args:
 
   rel_typ="$1"
 
+  git pull
   earth --ci +run-checks
 
   # --workspace: updating all crates in the workspace
