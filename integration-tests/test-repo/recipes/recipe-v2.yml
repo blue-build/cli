@@ -15,8 +15,8 @@ spec:
 mounts:
   - type: cache
     sharing: shared
-    id: private-cache
-    destination: /var/cache/private
+    id: shared-cache
+    destination: /var/cache/shared
   - type: cache
     sharing: locked
     id: locked-cache

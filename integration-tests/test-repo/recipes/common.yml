@@ -165,12 +165,12 @@ modules:
   # cache mount defined at recipe should be available in all module runs with shared content
   - type: script
     snippets:
-      - '[ -d /var/cache/private ]'
-      - 'echo "Cache Test" > /var/cache/private/cache_test.txt'
+      - '[ -d /var/cache/shared ]'
+      - 'echo "Cache Test" > /var/cache/shared/cache_test.txt'
 
   - type: script
     snippets:
-      - '[ "$(cat /var/cache/private/cache_test.txt)" == "Cache Test" ]'
+      - '[ "$(cat /var/cache/shared/cache_test.txt)" == "Cache Test" ]'
 
   # locked cache mount defined at recipe should be available in all module runs
   - type: script
