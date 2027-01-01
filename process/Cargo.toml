@@ -11,7 +11,7 @@ version.workspace = true
 path = "process.rs"
 
 [dependencies]
-anyhow = "=1.0.104"
+anyhow = "=1.0.105"
 blue-build-utils = { version = "=0.9.47", path = "../utils" }
 indicatif-log-bridge = "=0.2.3"
 log4rs = { version = "=1.4.0", default-features = false, features = ["all_components", "background_rotation"] }
