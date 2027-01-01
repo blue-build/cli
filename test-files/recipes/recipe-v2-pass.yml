@@ -6,10 +6,20 @@ base:
 metadata:
   name: cli/test
   description: This is my personal OS image.
+mounts:
+  - type: cache
+    id: downloads-cli-test-43
+    destination: /var/cache/downloads
+    sharing: locked
+  - type: tmpfs
+    destination: /tmp
 modules:
   - type: files
     files:
       - source: usr
         destination: /usr
+    mounts:
+      - type: tmpfs
+        destination: /tmp/test
 
   - type: signing
