@@ -112,7 +112,9 @@ bon.workspace = true
 
 [features]
 # Top level features
-default = []
+default = [
+    "bootc",
+]
 
 v1_0_0 = [
     "bootc",
