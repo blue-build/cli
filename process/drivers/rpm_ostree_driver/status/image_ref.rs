@@ -62,7 +62,9 @@ impl<'a> TryFrom<&'a DeploymentImageRef> for ImageRef<'a> {
             | DeploymentImageRef::ImageSigned(ImageTransport::OciArchive { path, reference: _ }) => {
                 Self::LocalTar(std::borrow::Cow::Borrowed(path))
             }
-            _ => bail!("Failed to convert {value} into an image ref"),
+            _ => {
+                bail!("Failed to convert {value} into an image ref");
+            }
         })
     }
 }
@@ -295,7 +297,9 @@ impl FromStr for RefIndex {
         Ok(match (Reference::try_from(s), s.parse::<usize>()) {
             (_, Ok(index)) => Self::Index(index),
             (Ok(reference), _) => Self::Reference(reference),
-            _ => bail!("Failed to parse '{s}' into a reference or index"),
+            _ => {
+                bail!("Failed to parse '{s}' into a reference or index");
+            }
         })
     }
 }
@@ -348,7 +352,9 @@ impl FromStr for DockerDaemon {
                     digest: digest.into(),
                 },
                 (_, Ok(reference)) => Self::Reference(reference),
-                _ => bail!("Failed to parse '{s}' as a docker daemon reference"),
+                _ => {
+                    bail!("Failed to parse '{s}' as a docker daemon reference");
+                }
             },
         )
     }
@@ -369,7 +375,9 @@ impl FromStr for DigestAlgorithm {
             "sha256" => Self::Sha256,
             "sha384" => Self::Sha384,
             "sha512" => Self::Sha512,
-            _ => bail!("Failed to parse '{s}' as a digest algorithm"),
+            _ => {
+                bail!("Failed to parse '{s}' as a digest algorithm");
+            }
         })
     }
 }
@@ -401,22 +409,13 @@ impl std::fmt::Display for StorageSpecifier {
         write!(
             f,
             "{driver}{root}{run_root}{options}",
-            driver = self
-                .driver
-                .as_ref()
-                .map(|d| format!("{d}@"))
-                .unwrap_or_default(),
+            driver = self.driver.as_ref().map_or_default(|d| format!("{d}@")),
             root = self.root.display(),
             run_root = self
                 .run_root
                 .as_ref()
-                .map(|r| format!("+{}", r.display()))
-                .unwrap_or_default(),
-            options = self
-                .options
-                .as_ref()
-                .map(|o| format!(":{o}"))
-                .unwrap_or_default(),
+                .map_or_default(|r| format!("+{}", r.display())),
+            options = self.options.as_ref().map_or_default(|o| format!(":{o}")),
         )
     }
 }

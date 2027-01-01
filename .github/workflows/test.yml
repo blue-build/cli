@@ -9,16 +9,22 @@ on:
         type: string
       pr_event_number:
         type: string
+      fork_pr:
+        default: false
+        type: boolean
     secrets:
       TEST_SIGNING_SECRET:
-        required: true
+        required: false
         description: The cosign private key used to sign images for tests
 env:
   FORCE_COLOR: 1
   CLICOLOR_FORCE: 1
   RUST_LOG_STYLE: always
 
-permissions: {}
+permissions:
+  contents: read # read repo contents
+  packages: write # write test package to ghcr
+  id-token: write # docker auth
 
 jobs:
   test:
@@ -26,11 +32,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
+      - uses: EarthBuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
         with:
           use-cache: false
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -40,18 +46,18 @@ jobs:
       - name: Run build
         id: build
         run: |
-          earthly --ci +test
+          earth --ci +test
 
   lint:
     timeout-minutes: 40
     runs-on: ubuntu-latest
 
     steps:
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
+      - uses: EarthBuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
         with:
           use-cache: false
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -62,24 +68,24 @@ jobs:
       - name: Run build
         id: build
         run: |
-          earthly --ci +lint
+          earth --ci +lint
 
   integration-tests:
-    permissions:
-      packages: write # needed to write integ test packages
     timeout-minutes: 60
     runs-on: ubuntu-latest
 
     steps:
       - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
+        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
+        with:
+          skip-if-available: "64G"
 
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
+      - uses: EarthBuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
         with:
           use-cache: false
 
       # Setup repo and add caching
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -89,769 +95,313 @@ jobs:
 
       - name: Run integration tests
         run: |
-          earthly bootstrap
-          earthly --ci -P ./integration-tests+all
+          earth bootstrap
+          earth --ci -P ./integration-tests+all
 
   docker-build:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      install_docker: true
+      run: test-docker-build
 
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      # Setup repo and add caching
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-docker-build
+  recipe-v2:
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-recipe-v2-build
 
   empty-files-build:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-empty-files-build
 
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      # Setup repo and add caching
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-empty-files-build
+  env-expand-build:
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-env-expansion-build
 
   bluefin-build:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-bluefin-build
 
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      # Setup repo and add caching
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-bluefin-build
+  chunkah-build:
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-chunkah-build
 
   build-chunked-oci-build:
-    timeout-minutes: 40
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-        with:
-          install-dir: /usr/bin
-          use-sudo: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: |
-          export CARGO_HOME=$HOME/.cargo
-          just test-build-chunked-oci-build
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-build-chunked-oci-build
 
   rechunk-build:
-    timeout-minutes: 40
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-        with:
-          install-dir: /usr/bin
-          use-sudo: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: |
-          export CARGO_HOME=$HOME/.cargo
-          just test-fresh-rechunk-build
-          just test-rechunk-build
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-rechunk-build
 
   arm64-build:
-    timeout-minutes: 90
-    runs-on: ubuntu-24.04-arm
-    # runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-arm64-build
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      runs_on: ubuntu-24.04-arm
+      run: test-arm64-build
 
   docker-build-external-login:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - name: Docker Login
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-        if: inputs.repo == 'blue-build/cli'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      # Setup repo and add caching
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-docker-build-external-login
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      registry_login: true
+      install_docker: true
+      run: test-docker-build-external-login
 
   podman-build:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      # Setup repo and add caching
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-podman-build
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-podman-build
 
   buildah-build:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      # Setup repo and add caching
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-buildah-build
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      run: test-buildah-build
 
   multi-platform-docker:
-    timeout-minutes: 90
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-multiplatform-docker
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      install_docker: true
+      install_qemu: true
+      run: test-multiplatform-docker
 
   multi-platform-podman:
-    timeout-minutes: 90
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-multiplatform-podman
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      install_qemu: true
+      run: test-multiplatform-podman
 
   multi-platform-buildah:
-    timeout-minutes: 90
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      install_qemu: true
+      run: test-multiplatform-buildah
 
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-multiplatform-buildah
+  multi-platform-chunkah:
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      install_qemu: true
+      run: test-multiplatform-chunkah
 
   multi-platform-build-chunked-oci:
-    timeout-minutes: 120
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-multiplatform-build-chunked-oci
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      install_qemu: true
+      run: test-multiplatform-build-chunked-oci
 
   multi-platform-rechunk:
-    timeout-minutes: 120
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-multiplatform-rechunk
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_cosign: ${{ ! inputs.fork_pr }}
+      install_qemu: true
+      run: test-multiplatform-rechunk
 
   iso-from-image:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-generate-iso-image
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      run: test-generate-iso-image
 
   iso-from-image-web-ui:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-generate-iso-web-ui
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      run: test-generate-iso-web-ui
 
   iso-from-recipe:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: sigstore/cosign-installer@cad07c2e89fa2edd6e2d7bab4c1aa38e53f76003 # v4.1.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions-rust-lang/setup-rust-toolchain@150fca883cd4034361b621bd4e6a9d34e5143606 # v1.15.4
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-generate-iso-image
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      run: test-generate-iso-image
 
   container-podman-build:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_earthbuild: true
+      run: test-container-podman-build
 
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
-        with:
-          use-cache: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-container-podman-build
+  container-podman-chunkah:
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_earthbuild: true
+      run: test-container-podman-chunkah
 
   container-podman-build-chunked-oci:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
-        with:
-          use-cache: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-container-podman-build-chunked-oci
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_earthbuild: true
+      run: test-container-podman-build-chunked-oci
 
   container-podman-rechunk:
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # read repo contents
-      packages: write # write test package to ghcr
-      id-token: write # docker auth
-
-    steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
-        with:
-          use-cache: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          install: true
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.ref }}
-          repository: ${{ inputs.repo }}
-
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
-
-      - name: Run Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PR_EVENT_NUMBER: ${{ inputs.pr_event_number }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.TEST_SIGNING_SECRET }}
-        run: just test-container-podman-rechunk
+    uses: $/.github/workflows/run-test.yml
+    secrets:
+      TEST_SIGNING_SECRET: ${{ secrets.TEST_SIGNING_SECRET }}
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      fork_pr: ${{ inputs.fork_pr }}
+      pr_event_number: ${{ inputs.pr_event_number }}
+      install_earthbuild: true
+      run: test-container-podman-rechunk

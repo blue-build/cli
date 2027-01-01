@@ -2,12 +2,305 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.47] - 2027-01-01
+
+### Miscellaneous Tasks
+
+- Have bootc feature be default
+- Release
+- Make sure to pull before release
+
+## [0.9.45] - 2026-12-31
+
+### Bug Fixes
+
+- Use regular sudo in run-test (#928)
+- Validate recipes through the version-dispatching recipe.json schema
+- Update rust crate reqwest to v0.13.5 (#893)
+- Update rust crate indexmap to v2.15.0 (#892)
+- Update rust crate which to v8.0.7 (#894)
+- Update rust crate askama to v0.16.1 (#895)
+- Update rust crate clap_complete to v4.6.12 (#897)
+- Update rust crate clap to v4.6.10 (#896)
+
+### Features
+
+- Add sway-atomic installer variant and make it default (#931)
+
+### Miscellaneous Tasks
+
+- Bump deps and narrow included features to resolve findings (#927)
+- Update lockfile
+- Release
+
+## [0.9.44] - 2026-12-25
+
+### Bug Fixes
+
+- Make space for the sudo password prompt
+- Default to server variant to allow user creation
+- Push layer cache when chunkah is used
+- Rewrite if/else as logical && expression
+
+### Miscellaneous Tasks
+
+- Have test-container-podman-chunkah also squash
+- Release
+
+## [0.9.43] - 2026-12-23
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.43-rc.3] - 2026-12-23
+
+### Bug Fixes
+
+- Update the oras version for push-attestation
+- Remove preceding v for oras version
+
+### Miscellaneous Tasks
+
+- Add some versions to track in github workflow files
+- Release
+
+## [0.9.43-rc.2] - 2026-12-22
+
+### Bug Fixes
+
+- Remove concurrency for push-provenance workflow
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.43-rc.1] - 2026-12-22
+
+### Bug Fixes
+
+- Don't cat digest file if not pushing
+- Clippy lints
+- Have fork builds not output the built images to the builder's local storage
+- Add support for non-semver version number (#921)
+- Create a separate build-images-pr-fork to better seperate permissions
+- Migrate fork-build logic out of build.yml
+- Remove explicit permission for test
+- Remove extra permissions in test.yml
+- Add back the permissions
+
+### Documentation
+
+- Fix typo in README (throught -> through) (#917)
+
+### Features
+
+- Generate SLSA v1 build provenance (#916)
+- Retry pulling image metadata (#920)
+
+### Miscellaneous Tasks
+
+- Link log verbosity to chunkah
+- Update rust deps with open CVEs (#918)
+- Upgrade various other deps (#919)
+- Upgrade jsonschema (#863)
+- Filter h2 crate logs
+- Release
+
+## [0.9.42] - 2026-11-08
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.42-rc.1] - 2026-11-08
+
+### Bug Fixes
+
+- Add output to job and use fromJSON to parse bool
+
+### Miscellaneous Tasks
+
+- Release
+
+### Testing
+
+- Fail latest tag for release test
+
+## [0.9.41] - 2026-11-03
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.41-rc.6] - 2026-11-03
+
+### Bug Fixes
+
+- Pass args into +local-digest-list to get correct digests
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.41-rc.5] - 2026-11-03
+
+### Bug Fixes
+
+- Adjust SAVE_IMAGE and digest-list to account for pre-releases
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.41-rc.4] - 2026-11-03
+
+### Bug Fixes
+
+- Fix my stupid typos
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.41-rc.3] - 2026-11-03
+
+### Bug Fixes
+
+- Set is_latest by doing a conditional
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.41-rc.2] - 2026-11-03
+
+### Bug Fixes
+
+- Attempt to ensure that LATEST is always set
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.41-rc.1] - 2026-11-03
+
+### Bug Fixes
+
+- Consolidate image build logic for tags (#910)
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.40] - 2026-11-02
+
+### Bug Fixes
+
+- Install just for tag workflows
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.39] - 2026-11-02
+
+### Bug Fixes
+
+- Fix tag publishing
+
+### Miscellaneous Tasks
+
+- Release
+
+## [0.9.38] - 2026-11-02
+
+### Bug Fixes
+
+- Fix clippy error
+- Install cosign for tests if not fork PR
+- Lower the project_path to support projects with uppercase letters
+- Lower the project_path in Earthfile
+- Update installer image to v1.5.0 (#898)
+- Fix clippy error with bail!
+- Make sure to pass registry and registry namespace to generate command
+- Install awk for suse images
+- Fix buildah and chunking digestfiles
+
+### Features
+
+- Set preinstall bin mtimes for reproducibility (#900)
+- Add ability to print file containing digests of images pushed (#908)
+
+### Miscellaneous Tasks
+
+- Migrate to EarthBuild v0.8.18 (#852)
+- Fix messed up dependabot version updates
+- Bump cosign to 3.1.3 (#869)
+- Setup build system to work with forks (#868)
+- Migrate to Renovate for automated dependency updates (#870)
+- Bump cosign to 3.1.4 (#906)
+- Release
+
+## [0.9.37] - 2026-08-13
+
+### Bug Fixes
+
+- Fix arm64 test case (#847)
+- Adjust parsing to handle buildkit changes (#850)
+- Fix bad logic for CLI arg platform overrides (#846)
+
+### Features
+
+- Add recipe upgrade command (#803)
+- Set SOURCE_DATE_EPOCH=0 for reproducibility (#836)
+
+### Miscellaneous Tasks
+
+- Faster free-disk-space action; update empty-files-repo (#811)
+- Fix new clippy lints
+- Update CODEOWNERS file (#848)
+- Release
+
+## [0.9.36] - 2026-07-06
+
+### Bug Fixes
+
+- Update rust-overlay to a more recent version in flake.lock (#745)
+- Change serde alias to rename (#751)
+- Clippy lints for new Rust version
+- Actually enable squash (#765)
+- Don't set layers when squash is set
+- Use 0700 permissions for all temporary directories (#766)
+- Allow container_image_reference to be optional (#764)
+- --pull=always, not --pull=true (#768)
+- Script module uses 'set -eu' in snippets
+
+### Features
+
+- Add environment variable expansion in top-level recipe fields (#749)
+- Recipe V2 (#789)
+- Support rechunking using Chunkah (#790)
+- Pull with retries before building (#809)
+
+### Miscellaneous Tasks
+
+- Bump cosign to 3.0.6 (#748)
+- Bump cosign to v3.1.1 (#805)
+- Put recipe-v2 behind a feature flag
+- Fix clippy lints
+- Release
+
 ## [0.9.35] - 2026-03-30
 
 ### Bug Fixes
 
 - Remove tty_only for ConsoleAppender and use dumb-init correctly
 - Remove COPY for entrypoint.sh
+
+### Miscellaneous Tasks
+
+- Release
 
 ## [0.9.34] - 2026-03-29
 

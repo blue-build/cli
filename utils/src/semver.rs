@@ -40,6 +40,16 @@ impl FromStr for Version {
     type Err = miette::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        fn fix_version(version: &str) -> &str {
+            match version {
+                "" => "0",
+                v if v.starts_with('0') && v.ends_with(|v: char| v != '0') => {
+                    v.trim_start_matches('0')
+                }
+                v => v,
+            }
+        }
+
         let Some((_whole, prefix, major, minor, patch)) = regex_captures!(
             r"(?:(?<prefix>[a-zA-Z0-9_-]+)-)?v?(?<major>\d+)(?:\.(?<minor>\d+))?(?:\.(?<patch>\d+))?(?:[-_].*)?",
             s.trim()
@@ -49,8 +59,8 @@ impl FromStr for Version {
 
         let Ok(mut version) = semver::Version::parse(&format!(
             "{major}.{minor}.{patch}",
-            minor = if minor.is_empty() { "0" } else { minor },
-            patch = if patch.is_empty() { "0" } else { patch }
+            minor = fix_version(minor),
+            patch = fix_version(patch)
         )) else {
             bail!("Failed to parse version {s}");
         };
@@ -73,17 +83,31 @@ mod test {
 
     #[rstest]
     #[case("42", None, 42, 0, 0)]
+    #[case("42.0", None, 42, 0, 0)]
+    #[case("42.0.0", None, 42, 0, 0)]
     #[case("42.20251020.1", None, 42, 20_251_020, 1)]
     #[case("42.20251020", None, 42, 20_251_020, 0)]
     #[case("latest-42.20251020.1", Some("latest"), 42, 20_251_020, 1)]
     #[case("42-beta.0", None, 42, 0, 0)]
     #[case("stable-42-beta.0", Some("stable"), 42, 0, 0)]
     #[case("v42", None, 42, 0, 0)]
+    #[case("v42.0", None, 42, 0, 0)]
+    #[case("v42.0.0", None, 42, 0, 0)]
     #[case("v42.20251020.1", None, 42, 20_251_020, 1)]
     #[case("v42.20251020", None, 42, 20_251_020, 0)]
     #[case("latest-v42.20251020.1", Some("latest"), 42, 20_251_020, 1)]
     #[case("v42-beta.0", None, 42, 0, 0)]
     #[case("stable-v42-beta.0", Some("stable"), 42, 0, 0)]
+    #[case("26.04", None, 26, 4, 0)]
+    #[case("26.04.0", None, 26, 4, 0)]
+    #[case("26.04.1", None, 26, 4, 1)]
+    #[case("resolute-26.04", Some("resolute"), 26, 4, 0)]
+    #[case("resolute-26.04.0", Some("resolute"), 26, 4, 0)]
+    #[case("resolute-26.04.1", Some("resolute"), 26, 4, 1)]
+    #[case("26.10", None, 26, 10, 0)]
+    #[case("26.10.0", None, 26, 10, 0)]
+    #[case("stonking-26.10", Some("stonking"), 26, 10, 0)]
+    #[case("stonking-26.10.0", Some("stonking"), 26, 10, 0)]
     fn parse_version(
         #[case] version: &str,
         #[case] prefix: Option<&str>,

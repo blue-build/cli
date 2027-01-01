@@ -1,18 +1,22 @@
 use std::{
-    borrow::Cow,
     fs::OpenOptions,
     io::{BufRead, BufReader, Result, Write as IoWrite},
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::Mutex,
     thread,
     time::Duration,
 };
 
-use blue_build_utils::{colors::gen_random_ansi_color, get_env_var};
+use blue_build_utils::{
+    colors::gen_random_ansi_color,
+    constants::{SUDO_ASKPASS, SUDO_PROMPT},
+    get_env_var, has_env_var,
+};
 use bon::Builder;
 use chrono::Local;
 use colored::{ColoredString, Colorize, control::ShouldColorize};
+use comlexr::cmd;
 use indicatif::{MultiProgress, ProgressBar};
 use indicatif_log_bridge::LogWrapper;
 use log::{Level, LevelFilter, Record, warn};
@@ -208,7 +212,7 @@ pub trait CommandLogging: Private {
     fn message_status<S, D>(self, header: S, message: D) -> Result<ExitStatus>
     where
         S: AsRef<str>,
-        D: Into<Cow<'static, str>>;
+        D: Into<String>;
 }
 
 impl CommandLogging for Command {
@@ -218,67 +222,34 @@ impl CommandLogging for Command {
         U: AsRef<str>,
     {
         fn inner(mut command: Command, image_ref: &str, message: &str) -> Result<ExitStatus> {
+            if !validate_sudo_credentials(&command) {
+                // Run with inherited stdio so any further prompt stays visible.
+                return command.status();
+            }
+
             let ansi_color = gen_random_ansi_color();
             let name = color_str(image_ref, ansi_color);
             let short_name = color_str(shorten_name(image_ref), ansi_color);
-            let (reader, writer) = os_pipe::pipe()?;
+            let (reader, writer) = std::io::pipe()?;
+            let reader = Box::new(BufReader::new(reader));
 
             command
                 .stdout(writer.try_clone()?)
                 .stderr(writer)
                 .stdin(Stdio::piped());
 
-            let progress = Logger::multi_progress()
-                .add(ProgressBar::new_spinner().with_message(format!("{message} {name}")));
-            progress.enable_steady_tick(Duration::from_millis(100));
-
-            let mut child = command.spawn()?;
-
-            let child_pid = child.id();
-            add_pid(child_pid);
-
+            let child = command.spawn()?;
             // We drop the `Command` to prevent blocking on writer
-            // https://docs.rs/os_pipe/latest/os_pipe/#examples
             drop(command);
 
-            let reader = BufReader::new(reader);
-            let log_file_path = {
-                let lock = LOG_DIR.lock().expect("Should lock LOG_DIR");
-                lock.join(format!("{}.log", image_ref.replace(['/', ':', '.'], "_")))
-            };
-            let log_file = OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(log_file_path.as_path())?;
-
-            thread::spawn(move || {
-                let mp = Logger::multi_progress();
-                reader.lines().for_each(|line| {
-                    if let Ok(l) = line {
-                        let text =
-                            format!("{log_prefix} {l}", log_prefix = log_header(&short_name));
-                        if mp.is_hidden() {
-                            eprintln!("{text}");
-                        } else {
-                            mp.println(text).unwrap();
-                        }
-                        if let Err(e) = writeln!(&log_file, "{l}") {
-                            warn!(
-                                "Failed to write to log for build {}: {e:?}",
-                                log_file_path.display()
-                            );
-                        }
-                    }
-                });
-            });
-
-            let status = child.wait()?;
-            remove_pid(child_pid);
-
-            progress.finish();
-            Logger::multi_progress().remove(&progress);
-
-            Ok(status)
+            let log_filename = format!("{}.log", image_ref.replace(['/', ':', '.'], "_"));
+            log_child_output_from_reader(
+                reader,
+                child,
+                short_name,
+                format!("{message} {name}"),
+                Some(&log_filename),
+            )
         }
         inner(self, image_ref.as_ref(), message.as_ref())
     }
@@ -286,61 +257,88 @@ impl CommandLogging for Command {
     fn message_status<S, D>(self, header: S, message: D) -> Result<ExitStatus>
     where
         S: AsRef<str>,
-        D: Into<Cow<'static, str>>,
+        D: Into<String>,
     {
-        fn inner(
-            mut command: Command,
-            header: &str,
-            message: Cow<'static, str>,
-        ) -> Result<ExitStatus> {
+        fn inner(mut command: Command, header: &str, message: String) -> Result<ExitStatus> {
+            if !validate_sudo_credentials(&command) {
+                // Run with inherited stdio so any further prompt stays visible.
+                return command.status();
+            }
+
             let ansi_color = gen_random_ansi_color();
             let header = color_str(header, ansi_color);
-            let (reader, writer) = os_pipe::pipe()?;
+            let (reader, writer) = std::io::pipe()?;
+            let reader = Box::new(BufReader::new(reader));
 
             command
                 .stdout(writer.try_clone()?)
                 .stderr(writer)
                 .stdin(Stdio::piped());
 
-            let progress =
-                Logger::multi_progress().add(ProgressBar::new_spinner().with_message(message));
-            progress.enable_steady_tick(Duration::from_millis(100));
-
-            let mut child = command.spawn()?;
-
-            let child_pid = child.id();
-            add_pid(child_pid);
-
+            let child = command.spawn()?;
             // We drop the `Command` to prevent blocking on writer
-            // https://docs.rs/os_pipe/latest/os_pipe/#examples
             drop(command);
 
-            let reader = BufReader::new(reader);
-
-            thread::spawn(move || {
-                let mp = Logger::multi_progress();
-                reader.lines().for_each(|line| {
-                    if let Ok(l) = line {
-                        let text = format!("{log_prefix} {l}", log_prefix = log_header(&header));
-                        if mp.is_hidden() {
-                            eprintln!("{text}");
-                        } else {
-                            mp.println(text).unwrap();
-                        }
-                    }
-                });
-            });
-
-            let status = child.wait()?;
-            remove_pid(child_pid);
-
-            progress.finish();
-            Logger::multi_progress().remove(&progress);
-
-            Ok(status)
+            log_child_output_from_reader(reader, child, header, message, None)
         }
         inner(self, header.as_ref(), message.into())
     }
+}
+
+/// Validates (or refreshes) cached `sudo` credentials before the command's
+/// output is captured behind a progress spinner.
+///
+/// `sudo` writes its password prompt to stderr without a trailing newline,
+/// so a line-based pipe reader would never display it while the spinner
+/// keeps redrawing the terminal. Running `sudo -v` first, with inherited
+/// stdio, makes the prompt visible to the user, and caches the credentials
+/// (per user and terminal) so the command itself won't prompt again.
+///
+/// Returns `false` if the credentials could not be validated (e.g. the user
+/// canceled the prompt), in which case callers should run the command with
+/// inherited stdio instead of capturing its output, so that any further
+/// prompt remains visible.
+fn validate_sudo_credentials(command: &Command) -> bool {
+    if command.get_program() != "sudo" {
+        return true;
+    }
+
+    // Mirror the `sudo_cmd!` macro's askpass handling so the
+    // pre-check prompts the same way the command would.
+    let askpass = has_env_var(SUDO_ASKPASS);
+    let prompt = sudo_prompt_arg(command).unwrap_or_else(|| SUDO_PROMPT.to_string());
+    let mut check = cmd!(
+        "sudo",
+        "-v",
+        if askpass => ["-A", "-p", prompt],
+    );
+
+    match check.status() {
+        Ok(status) if status.success() => true,
+        Ok(status) => {
+            warn!(
+                "Failed to validate sudo credentials ({status}); the command will run with inherited output"
+            );
+            false
+        }
+        Err(e) => {
+            warn!("Failed to run the sudo credential pre-check: {e}");
+            false
+        }
+    }
+}
+
+/// Returns the custom prompt string (`-p`) passed to a `sudo` command, if any.
+fn sudo_prompt_arg(command: &Command) -> Option<String> {
+    let mut args = command.get_args();
+    while let Some(arg) = args.next() {
+        if arg == "-p" {
+            return args
+                .next()
+                .map(|prompt| prompt.to_string_lossy().into_owned());
+        }
+    }
+    None
 }
 
 #[derive(Debug, Builder)]
@@ -354,7 +352,7 @@ impl Encode for CustomPatternEncoder {
         if record.module_path().is_some_and(|mp| {
             self.filter_modules
                 .iter()
-                .any(|(module, level)| mp.contains(module) && *level <= record.level())
+                .any(|(module, level)| mp.starts_with(module) && *level <= record.level())
         }) {
             Ok(())
         } else {
@@ -400,6 +398,62 @@ impl Encode for CustomPatternEncoder {
     }
 }
 
+pub(crate) fn log_child_output_from_reader(
+    reader: Box<dyn BufRead + Send>,
+    mut child: Child,
+    header: String,
+    message: String,
+    log_filename: Option<&str>,
+) -> Result<ExitStatus> {
+    let progress = Logger::multi_progress().add(ProgressBar::new_spinner().with_message(message));
+    progress.enable_steady_tick(Duration::from_millis(100));
+
+    let child_pid = child.id();
+    add_pid(child_pid);
+
+    let log_file_path = log_filename.map(|filename| {
+        let lock = LOG_DIR.lock().expect("Should lock LOG_DIR");
+        lock.join(filename)
+    });
+    let mut log_file = log_file_path
+        .as_ref()
+        .map(|log_file_path| {
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_file_path)
+        })
+        .transpose()?;
+
+    thread::spawn(move || {
+        let mp = Logger::multi_progress();
+        for line in reader.lines().map_while(Result::ok) {
+            let text = format!("{log_prefix} {line}", log_prefix = log_header(&header));
+            if mp.is_hidden() {
+                eprintln!("{text}");
+            } else {
+                mp.println(text).unwrap();
+            }
+            if let Some(log_file) = log_file.as_mut()
+                && let Err(e) = writeln!(log_file, "{line}")
+            {
+                warn!(
+                    "Failed to write to log for build {}: {e:?}",
+                    log_file_path.as_ref().unwrap().display()
+                );
+            }
+        }
+    });
+
+    let status = child.wait()?;
+    remove_pid(child_pid);
+
+    progress.finish();
+    Logger::multi_progress().remove(&progress);
+
+    Ok(status)
+}
+
 /// Used to keep the style of logs consistent between
 /// normal log use and command output.
 fn log_header<T>(text: T) -> String
@@ -431,7 +485,7 @@ where
 /// `ghcr.io/blue-build/cli:latest` -> `g.i/b/cli:latest`
 /// `registry.gitlab.com/some/namespace/image:latest` -> `r.g.c/s/n/image:latest`
 #[must_use]
-fn shorten_name<T>(text: T) -> String
+pub(crate) fn shorten_name<T>(text: T) -> String
 where
     T: AsRef<str>,
 {
@@ -486,5 +540,37 @@ where
             .to_string()
     } else {
         text.as_ref().to_string()
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use comlexr::cmd;
+
+    use super::{sudo_prompt_arg, validate_sudo_credentials};
+
+    #[test]
+    fn test_validate_sudo_credentials_skips_non_sudo() {
+        let command = cmd!("podman", "image", "scp", "src@localhost::dest");
+        assert!(validate_sudo_credentials(&command));
+    }
+
+    #[test]
+    fn test_sudo_prompt_arg() {
+        let command = cmd!(
+            "sudo",
+            "-A",
+            "-p",
+            "password needed to run podman as privileged",
+            "--preserve-env",
+            "podman",
+        );
+        assert_eq!(
+            sudo_prompt_arg(&command),
+            Some("password needed to run podman as privileged".to_string())
+        );
+
+        let command = cmd!("sudo", "--preserve-env", "podman");
+        assert_eq!(sudo_prompt_arg(&command), None);
     }
 }

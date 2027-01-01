@@ -1,13 +1,16 @@
 use std::{
     borrow::Borrow,
+    collections::BTreeSet,
+    fmt::Debug,
     ops::Not,
     path::PathBuf,
     process::{ExitStatus, Output},
+    time::Duration,
 };
 
 use blue_build_utils::{
     constants::COSIGN_PUB_PATH,
-    container::{ContainerId, ImageRef, MountId, OciRef, Tag},
+    container::{ContainerId, Digest, ImageRef, MountId, OciRef, Tag},
     platform::Platform,
     retry,
     semver::Version,
@@ -25,9 +28,10 @@ use super::{
     opts::{
         BuildChunkedOciOpts, BuildOpts, BuildRechunkTagPushOpts, BuildTagPushOpts,
         CheckKeyPairOpts, ContainerOpts, CopyOciOpts, CreateContainerOpts, GenerateImageNameOpts,
-        GenerateKeyPairOpts, GenerateTagsOpts, GetMetadataOpts, PruneOpts, PullOpts, PushOpts,
-        RechunkOpts, RemoveContainerOpts, RemoveImageOpts, RunOpts, SignOpts, SignVerifyOpts,
-        SwitchOpts, TagOpts, UntagOpts, VerifyOpts, VerifyType, VolumeOpts,
+        GenerateKeyPairOpts, GenerateTagsOpts, GetMetadataOpts, InspectImageOpts,
+        PostBuildDriverOpts, PostBuildOpts, PruneOpts, PullOpts, PushOpts, RechunkOpts,
+        RemoveContainerOpts, RemoveImageOpts, RunOpts, SignOpts, SignVerifyOpts, SwitchOpts,
+        TagOpts, UntagOpts, VerifyOpts, VerifyType, VolumeOpts,
     },
     opts::{ManifestCreateOpts, ManifestPushOpts},
     rpm_ostree_runner::RpmOstreeRunner,
@@ -108,8 +112,7 @@ pub trait DriverVersion: PrivateDriver {
 }
 
 /// Allows agnostic building, tagging, pushing, and login.
-#[expect(private_bounds)]
-pub trait BuildDriver: PrivateDriver {
+pub trait BuildDriver: ImageStorageDriver {
     /// Runs the build logic for the driver.
     ///
     /// # Errors
@@ -132,7 +135,7 @@ pub trait BuildDriver: PrivateDriver {
     ///
     /// # Errors
     /// Will error if the push fails.
-    fn push(opts: PushOpts) -> Result<()>;
+    fn push(opts: PushOpts) -> Result<Digest>;
 
     /// Runs the pull logic for the driver
     ///
@@ -162,43 +165,42 @@ pub trait BuildDriver: PrivateDriver {
     ///
     /// # Errors
     /// Will error if the driver fails to push a manifest.
-    fn manifest_push(opts: ManifestPushOpts) -> Result<()>;
+    fn manifest_push(opts: ManifestPushOpts) -> Result<Digest>;
 
     /// Runs the logic for building, tagging, and pushing an image.
     ///
     /// # Errors
     /// Will error if building, tagging, or pushing fails.
-    fn build_tag_push(opts: BuildTagPushOpts) -> Result<Vec<String>> {
+    fn build_tag_push(opts: BuildTagPushOpts) -> Result<(Vec<String>, Option<Digest>)> {
         trace!("BuildDriver::build_tag_push({opts:#?})");
 
         assert!(
             opts.platform.is_empty().not(),
             "Must have at least 1 platform"
         );
-        let platform_images: Vec<(ImageRef<'_>, Platform)> = opts
-            .platform
-            .iter()
-            .map(|&platform| (opts.image.with_platform(platform), platform))
-            .collect();
 
-        let build_opts = BuildOpts::builder()
+        let build_opts_base = BuildOpts::builder()
             .containerfile(opts.containerfile.as_ref())
+            .maybe_base_image(opts.base_image)
             .squash(opts.squash)
             .maybe_cache_from(opts.cache_from)
             .maybe_cache_to(opts.cache_to)
-            .secrets(opts.secrets);
-        let build_opts = platform_images
-            .iter()
-            .map(|(image, platform)| build_opts.clone().image(image).platform(*platform).build())
-            .collect::<Vec<_>>();
+            .secrets(opts.secrets)
+            .privileged(opts.privileged);
 
-        build_opts
-            .par_iter()
-            .try_for_each(|&build_opts| -> Result<()> {
-                info!("Building image {}", build_opts.image);
+        opts.platform.par_iter().try_for_each(|&platform| {
+            let image = opts.image.with_platform(platform);
+            info!("Building image {image}");
+            Self::build(
+                build_opts_base
+                    .clone()
+                    .image(&image)
+                    .platform(platform)
+                    .build(),
+            )
+        })?;
 
-                Self::build(build_opts)
-            })?;
+        let mut digests: BTreeSet<Digest> = BTreeSet::new();
 
         let image_list: Vec<String> = match &opts.image {
             ImageRef::Remote(image) if !opts.tags.is_empty() => {
@@ -212,7 +214,7 @@ pub trait BuildDriver: PrivateDriver {
                     .collect::<Vec<_>>();
 
                 for tag in opts.tags {
-                    debug!("Tagging {} with {tag}", &image);
+                    debug!("Tagging {image} with {tag}");
                     let tagged_image = Reference::with_tag(
                         image.registry().into(),
                         image.repository().into(),
@@ -230,17 +232,20 @@ pub trait BuildDriver: PrivateDriver {
                     if opts.push {
                         let retry_count = if opts.retry_push { opts.retry_count } else { 0 };
 
-                        // Push images with retries (1s delay between retries)
-                        blue_build_utils::retry(retry_count, 5, || {
-                            debug!("Pushing image {tagged_image}");
+                        // Push images with retries
+                        let digest =
+                            blue_build_utils::retry(retry_count, Duration::from_secs(5), || {
+                                debug!("Pushing image {tagged_image}");
 
-                            Self::manifest_push(
-                                ManifestPushOpts::builder()
-                                    .final_image(&tagged_image)
-                                    .compression_type(opts.compression)
-                                    .build(),
-                            )
-                        })?;
+                                Self::manifest_push(
+                                    ManifestPushOpts::builder()
+                                        .final_image(&tagged_image)
+                                        .compression_type(opts.compression)
+                                        .build(),
+                                )
+                            })?;
+
+                        digests.insert(digest);
                     }
                 }
 
@@ -251,8 +256,52 @@ pub trait BuildDriver: PrivateDriver {
             }
         };
 
-        Ok(image_list)
+        if digests.len() > 1 {
+            bail!("Did not expect more than one digest:\n{digests:#?}");
+        }
+
+        Ok((image_list, digests.into_iter().next()))
     }
+}
+
+/// Trait for a postprocessing step (such as rechunking) that can be applied to
+/// images after they're built.
+pub trait PostBuild: Debug {
+    /// Check driver requirements for post-build steps.
+    ///
+    /// # Errors
+    /// Will error if driver requirements are not met.
+    fn check_driver_requirements(&self) -> Result<()>;
+
+    /// Run any initialization for the post-build steps.
+    ///
+    /// # Errors
+    /// Will error if an initialization step fails.
+    fn init(&self) -> Result<Box<dyn PostBuildRunner>>;
+}
+
+/// Auxiliary trait that actually runs the postprocessing step.
+pub trait PostBuildRunner {
+    /// Run postprocessing on image. Implementors should write the output image
+    /// to the image reference given by `opts.output_image`.
+    ///
+    /// # Errors
+    /// Will error if postprocessing fails.
+    fn post_build(&self, opts: PostBuildOpts) -> Result<()>;
+}
+
+/// A build driver that can run post-build steps.
+pub trait PostBuildDriver: BuildDriver {
+    /// Runs the logic for building, tagging, and pushing an image, with post-
+    /// build processing applied after building but before tagging and pushing.
+    ///
+    /// # Errors
+    /// Will error if building, post-build processing, tagging, or pushing
+    /// fails.
+    fn build_tag_push_with_post_build(
+        opts: BuildTagPushOpts,
+        pb_opts: PostBuildDriverOpts,
+    ) -> Result<(Vec<String>, Option<Digest>)>;
 }
 
 /// Allows agnostic inspection of images.
@@ -303,6 +352,12 @@ pub trait RunDriver: ImageStorageDriver {
 /// Allows agnostic management of container image storage.
 #[expect(private_bounds)]
 pub trait ImageStorageDriver: PrivateDriver {
+    /// Gets low-level image metadata and writes it to a file or returns it.
+    ///
+    /// # Errors
+    /// Will error if the image inspection command fails.
+    fn inspect_image(opts: InspectImageOpts) -> Result<Option<Vec<u8>>>;
+
     /// Removes an image
     ///
     /// # Errors
@@ -332,7 +387,10 @@ pub trait BuildChunkedOciDriver: BuildDriver + ImageStorageDriver {
     ///
     /// # Errors
     /// Will error if the driver fails to push a manifest.
-    fn manifest_push_with_runner(runner: &RpmOstreeRunner, opts: ManifestPushOpts) -> Result<()>;
+    fn manifest_push_with_runner(
+        runner: &RpmOstreeRunner,
+        opts: ManifestPushOpts,
+    ) -> Result<Digest>;
 
     /// Pull an image from a remote registry.
     /// Runs within the same context as rpm-ostree.
@@ -424,7 +482,9 @@ pub trait BuildChunkedOciDriver: BuildDriver + ImageStorageDriver {
     /// # Errors
     /// Will error if building, rechunking, tagging, or pushing fails.
     #[expect(clippy::too_many_lines)]
-    fn build_rechunk_tag_push(opts: BuildRechunkTagPushOpts) -> Result<Vec<String>> {
+    fn build_rechunk_tag_push(
+        opts: BuildRechunkTagPushOpts,
+    ) -> Result<(Vec<String>, Option<Digest>)> {
         trace!("BuildChunkedOciDriver::build_rechunk_tag_push({opts:#?})");
 
         let BuildRechunkTagPushOpts {
@@ -523,6 +583,8 @@ pub trait BuildChunkedOciDriver: BuildDriver + ImageStorageDriver {
             }
         }
 
+        let mut digests: BTreeSet<Digest> = BTreeSet::new();
+
         let image_list: Vec<String> = match &btp_opts.image {
             ImageRef::Remote(image) if !btp_opts.tags.is_empty() => {
                 debug!("Tagging all images");
@@ -535,7 +597,7 @@ pub trait BuildChunkedOciDriver: BuildDriver + ImageStorageDriver {
                     .collect::<Vec<_>>();
 
                 for tag in btp_opts.tags {
-                    debug!("Tagging {} with {tag}", &image);
+                    debug!("Tagging {image} with {tag}");
                     let tagged_image = Reference::with_tag(
                         image.registry().into(),
                         image.repository().into(),
@@ -558,22 +620,15 @@ pub trait BuildChunkedOciDriver: BuildDriver + ImageStorageDriver {
                             0
                         };
 
-                        // Push images with retries (1s delay between retries)
-                        blue_build_utils::retry(retry_count, 5, || {
-                            debug!("Pushing image {tagged_image}");
+                        // Push images with retries
+                        let digest =
+                            blue_build_utils::retry(retry_count, Duration::from_secs(5), || {
+                                debug!("Pushing image {tagged_image}");
 
-                            // We push twice due to a (very strange) bug in podman where layer
-                            // annotations aren't pushed unless the layer already exists in the
-                            // remote registry. See:
-                            // https://github.com/containers/podman/issues/27796
-                            Self::manifest_push_with_runner(
-                                &runner,
-                                ManifestPushOpts::builder()
-                                    .final_image(&tagged_image)
-                                    .compression_type(btp_opts.compression)
-                                    .build(),
-                            )
-                            .and_then(|()| {
+                                // We push twice due to a (very strange) bug in podman where layer
+                                // annotations aren't pushed unless the layer already exists in the
+                                // remote registry. See:
+                                // https://github.com/containers/podman/issues/27796
                                 Self::manifest_push_with_runner(
                                     &runner,
                                     ManifestPushOpts::builder()
@@ -581,8 +636,18 @@ pub trait BuildChunkedOciDriver: BuildDriver + ImageStorageDriver {
                                         .compression_type(btp_opts.compression)
                                         .build(),
                                 )
-                            })
-                        })?;
+                                .and_then(|_| {
+                                    Self::manifest_push_with_runner(
+                                        &runner,
+                                        ManifestPushOpts::builder()
+                                            .final_image(&tagged_image)
+                                            .compression_type(btp_opts.compression)
+                                            .build(),
+                                    )
+                                })
+                            })?;
+
+                        digests.insert(digest);
                     }
                 }
 
@@ -593,7 +658,11 @@ pub trait BuildChunkedOciDriver: BuildDriver + ImageStorageDriver {
             }
         };
 
-        Ok(image_list)
+        if digests.len() > 1 {
+            bail!("Did not expect more than one digest:\n{digests:#?}");
+        }
+
+        Ok((image_list, digests.into_iter().next()))
     }
 }
 
@@ -624,18 +693,19 @@ pub trait OciCopy: PrivateDriver {
     ///
     /// # Errors
     /// Will error if copying the image fails.
-    fn copy_oci(&self, opts: CopyOciOpts) -> Result<()>;
+    fn copy_oci(&self, opts: CopyOciOpts) -> Result<Digest>;
 }
 
 #[expect(private_bounds)]
 pub trait RechunkDriver: RunDriver + BuildDriver + ContainerMountDriver {
+    // renovate: datasource=github-releases depName=hhd-dev/rechunk
     const RECHUNK_IMAGE: &str = "ghcr.io/hhd-dev/rechunk:v1.0.1";
 
     /// Perform a rechunk build of a recipe.
     ///
     /// # Errors
     /// Will error if the rechunk process fails.
-    fn rechunk(opts: RechunkOpts) -> Result<Vec<String>> {
+    fn rechunk(opts: RechunkOpts) -> Result<(Vec<String>, Option<Digest>)> {
         assert!(
             opts.platform.is_empty().not(),
             "Must have at least one platform defined!"
@@ -708,6 +778,7 @@ pub trait RechunkDriver: RunDriver + BuildDriver + ContainerMountDriver {
         })?;
 
         let mut image_list = Vec::with_capacity(opts.tags.len());
+        let mut digests: BTreeSet<Digest> = BTreeSet::new();
 
         if opts.push {
             let oci_dir = OciRef::from_oci_directory(temp_dir.path().join(ostree_cache_id))?;
@@ -719,22 +790,28 @@ pub trait RechunkDriver: RunDriver + BuildDriver + ContainerMountDriver {
                     tag.to_string(),
                 );
 
-                blue_build_utils::retry(opts.retry_count, 5, || {
-                    debug!("Pushing image {tagged_image}");
+                let digest =
+                    blue_build_utils::retry(opts.retry_count, Duration::from_secs(5), || {
+                        debug!("Pushing image {tagged_image}");
 
-                    Driver.copy_oci(
-                        CopyOciOpts::builder()
-                            .src_ref(&oci_dir)
-                            .dest_ref(&OciRef::from_remote_ref(&tagged_image))
-                            .privileged(true)
-                            .build(),
-                    )
-                })?;
+                        Driver.copy_oci(
+                            CopyOciOpts::builder()
+                                .src_ref(&oci_dir)
+                                .dest_ref(&OciRef::from_remote_ref(&tagged_image))
+                                .privileged(true)
+                                .build(),
+                        )
+                    })?;
+                digests.insert(digest);
                 image_list.push(tagged_image.into());
             }
         }
 
-        Ok(image_list)
+        if digests.len() > 1 {
+            bail!("Did not expect more than one digest:\n{digests:#?}");
+        }
+
+        Ok((image_list, digests.into_iter().next()))
     }
 
     /// Step 1 of the rechunk process that prunes excess files.
@@ -937,26 +1014,30 @@ pub trait SigningDriver: PrivateDriver {
     ///
     /// # Errors
     /// Will error if the image fails to be signed.
-    fn sign_and_verify(opts: SignVerifyOpts) -> Result<()> {
+    fn sign_and_verify(
+        opts @ SignVerifyOpts {
+            image,
+            dir,
+            retry_push,
+            retry_count,
+        }: SignVerifyOpts,
+    ) -> Result<()> {
         trace!("sign_and_verify({opts:?})");
 
-        let path = opts
-            .dir
+        let path = dir
             .as_ref()
             .map_or_else(|| PathBuf::from("."), |d| d.to_path_buf());
         let cosign_file_path = path.join(COSIGN_PUB_PATH);
 
         let metadata = Driver::get_metadata(
             GetMetadataOpts::builder()
-                .image(opts.image)
+                .image(image)
                 .no_cache(true)
                 .build(),
         )?;
-        let image_digest = Reference::with_digest(
-            opts.image.resolve_registry().into(),
-            opts.image.repository().into(),
-            metadata.digest().into(),
-        );
+        debug!("Recieved metadata");
+        trace!("{metadata:#?}");
+
         let issuer = Driver::oidc_provider();
         let identity = Driver::keyless_cert_identity();
         let priv_key = PrivateKey::new(&path);
@@ -966,32 +1047,31 @@ pub trait SigningDriver: PrivateDriver {
                 // Cosign public/private key pair
                 (_, Ok(priv_key), _, _) => (
                     SignOpts::builder()
-                        .image(&image_digest)
+                        .image(image)
                         .key(priv_key)
                         .metadata(&metadata)
                         .build(),
                     VerifyOpts::builder()
-                        .image(&image_digest)
+                        .image(image)
                         .verify_type(VerifyType::File(&cosign_file_path))
                         .build(),
                 ),
                 // Gitlab keyless
                 (CiDriverType::Github | CiDriverType::Gitlab, _, Ok(issuer), Ok(identity)) => (
-                    SignOpts::builder()
-                        .metadata(&metadata)
-                        .image(&image_digest)
-                        .build(),
+                    SignOpts::builder().metadata(&metadata).image(image).build(),
                     VerifyOpts::builder()
-                        .image(&image_digest)
+                        .image(image)
                         .verify_type(VerifyType::Keyless { issuer, identity })
                         .build(),
                 ),
-                _ => bail!("Failed to get information for signing the image"),
+                _ => {
+                    bail!("Failed to get information for signing the image");
+                }
             };
 
-        let retry_count = if opts.retry_push { opts.retry_count } else { 0 };
+        let retry_count = if retry_push { retry_count } else { 0 };
 
-        retry(retry_count, 5, || {
+        retry(retry_count, Duration::from_secs(5), || {
             Self::sign(sign_opts)?;
             Self::verify(verify_opts)
         })?;

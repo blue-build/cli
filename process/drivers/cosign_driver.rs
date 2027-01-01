@@ -123,7 +123,7 @@ impl SigningDriver for CosignDriver {
             debug!("Cosign files match, continuing build");
             Ok(())
         } else {
-            bail!("Public key '{COSIGN_PUB_PATH}' does not match private key")
+            bail!("Public key '{COSIGN_PUB_PATH}' does not match private key");
         }
     }
 
@@ -161,11 +161,10 @@ impl SigningDriver for CosignDriver {
     fn sign(
         SignOpts {
             image,
-            metadata,
+            metadata: _,
             key,
         }: SignOpts,
     ) -> Result<()> {
-        let image = image.clone_with_digest(metadata.digest().into());
         let status = {
             let c = cmd!(
                 env {

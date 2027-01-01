@@ -14,8 +14,7 @@ on:
 
 jobs:
   build:
-    uses: ./.github/workflows/build.yml
-    if: github.repository == 'blue-build/cli'
+    uses: $/.github/workflows/build.yml
     permissions:
       contents: read # read repo contents
       packages: write # write package to ghcr
@@ -24,10 +23,12 @@ jobs:
     with:
       repo: ${{ github.repository }}
       ref: main
+      trusted: true
     secrets:
-      SIGNING_SECRET: ${{ secrets.SIGNING_SECRET }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
   test:
-    uses: ./.github/workflows/test.yml
+    uses: $/.github/workflows/test.yml
     permissions:
       contents: read # read repo contents
       packages: write # write package to ghcr

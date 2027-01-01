@@ -40,6 +40,7 @@ fn main() {
                 ("oci_client", LevelFilter::Off),
                 ("rustls", LevelFilter::Off),
                 ("mio", LevelFilter::Off),
+                ("h2", LevelFilter::Off),
             ]
         })
         .log_out_dir(args.log_out.clone())
@@ -58,5 +59,8 @@ fn main() {
         CommandArgs::Prune(mut command) => command.run(),
         CommandArgs::BugReport(mut command) => command.run(),
         CommandArgs::Completions(mut command) => command.run(),
+
+        #[cfg(feature = "recipe-v2")]
+        CommandArgs::Recipe(mut command) => command.run(),
     });
 }

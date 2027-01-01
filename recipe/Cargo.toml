@@ -9,7 +9,7 @@ license.workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-blue-build-utils = { version = "=0.9.35", path = "../utils" }
+blue-build-utils = { version = "=0.9.47", path = "../utils" }
 
 cached.workspace = true
 colored.workspace = true
@@ -17,11 +17,16 @@ log.workspace = true
 miette.workspace = true
 oci-client.workspace = true
 indexmap.workspace = true
-reqwest.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
-serde_json.workspace = true
+structstruck.workspace = true
 bon.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+recipe-v2 = []

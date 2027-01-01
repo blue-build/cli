@@ -24,9 +24,13 @@ pub const IMAGE_VERSION_LABEL: &str = "org.opencontainers.image.version";
 pub const BB_CACHE_LAYERS: &str = "BB_CACHE_LAYERS";
 pub const BB_BOOT_DRIVER: &str = "BB_BOOT_DRIVER";
 pub const BB_BUILD_ARCHIVE: &str = "BB_BUILD_ARCHIVE";
+pub const BB_BUILD_CHUNKAH: &str = "BB_BUILD_CHUNKAH";
+pub const BB_BUILD_CHUNKAH_VERSION: &str = "BB_BUILD_CHUNKAH_VERSION";
 pub const BB_BUILD_CHUNKED_OCI: &str = "BB_BUILD_CHUNKED_OCI";
 pub const BB_BUILD_CHUNKED_OCI_MAX_LAYERS: &str = "BB_BUILD_CHUNKED_OCI_MAX_LAYERS";
+pub const BB_BUILD_DIGESTFILE: &str = "BB_BUILD_DIGESTFILE";
 pub const BB_BUILD_DRIVER: &str = "BB_BUILD_DRIVER";
+pub const BB_BUILD_MAX_LAYERS: &str = "BB_BUILD_MAX_LAYERS";
 pub const BB_BUILD_NO_SIGN: &str = "BB_BUILD_NO_SIGN";
 pub const BB_BUILD_PUSH: &str = "BB_BUILD_PUSH";
 pub const BB_BUILD_PLATFORM: &str = "BB_BUILD_PLATFORM";
@@ -104,18 +108,21 @@ pub const SUDO_ASKPASS: &str = "SUDO_ASKPASS";
 // Misc
 pub const BLUE_BUILD: &str = "bluebuild";
 pub const BUILD_SCRIPTS_IMAGE_REF: &str = "ghcr.io/blue-build/cli/build-scripts";
+pub const BLUE_BUILD_DEFAULT_IMAGE: &str = "ghcr.io/blue-build/base-images/fedora-base:latest@sha256:c92f7831f1d4122c55f22d85436904d80fba0cee0e275f9975e7ce1d4e5a84ae";
 pub const BLUE_BUILD_IMAGE_REF: &str = "ghcr.io/blue-build/cli";
 pub const BLUE_BUILD_MODULE_IMAGE_REF: &str = "ghcr.io/blue-build/modules";
 pub const BLUE_BUILD_SCRIPTS_DIR_IGNORE: &str = "/.bluebuild-scripts_*";
 pub const COSIGN_IMAGE: &str = concat!(COSIGN_IMAGE_REF, ":v", COSIGN_IMAGE_VERSION);
 pub const COSIGN_IMAGE_REF: &str = "ghcr.io/sigstore/cosign/cosign";
-pub const COSIGN_IMAGE_VERSION: &str = "3.0.6";
-pub const JASONN3_INSTALLER_IMAGE: &str = "ghcr.io/jasonn3/build-container-installer:v1.4.0";
+// renovate: datasource=github-releases depName=sigstore/cosign
+pub const COSIGN_IMAGE_VERSION: &str = "3.1.7";
+// renovate: datasource=github-releases depName=JasonN3/build-container-installer
+pub const JASONN3_INSTALLER_IMAGE: &str = "ghcr.io/jasonn3/build-container-installer:v1.5.0";
 pub const NUSHELL_IMAGE: &str = "ghcr.io/blue-build/nushell-image";
 pub const OCI_ARCHIVE: &str = "oci-archive";
 pub const OSTREE_IMAGE_SIGNED: &str = "ostree-image-signed";
 pub const OSTREE_UNVERIFIED_IMAGE: &str = "ostree-unverified-image";
-pub const SKOPEO_IMAGE: &str = "quay.io/skopeo/stable:latest";
+pub const SKOPEO_IMAGE: &str = "quay.io/skopeo/stable:latest@sha256:d7da12f9a34c38ad343a48abf5177dbc504b2dc0a5937edce90aaeb89d6db49a";
 pub const TEMPLATE_REPO_URL: &str = "https://github.com/blue-build/template.git";
 pub const USER: &str = "USER";
 pub const UNKNOWN_SHELL: &str = "<unknown shell>";
@@ -126,6 +133,7 @@ pub const DEFAULT_MAX_LAYERS: NonZeroU32 = NonZeroU32::new(128).unwrap();
 
 // Schema
 pub const SCHEMA_BASE_URL: &str = "https://mounts.schema-e29.pages.dev";
+pub const RECIPE_SCHEMA_URL: &str = concat!(SCHEMA_BASE_URL, "/recipe.json");
 pub const RECIPE_V1_SCHEMA_URL: &str = concat!(SCHEMA_BASE_URL, "/recipe-v1.json");
 pub const STAGE_V1_SCHEMA_URL: &str = concat!(SCHEMA_BASE_URL, "/stage-v1.json");
 pub const MODULE_V1_SCHEMA_URL: &str = concat!(SCHEMA_BASE_URL, "/module-v1.json");

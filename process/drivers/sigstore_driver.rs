@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path, time::Duration};
 
 use crate::{
     ASYNC_RUNTIME,
@@ -57,7 +57,10 @@ impl SigningDriver for SigstoreDriver {
             .private_key_to_encrypted_pem(b"")
             .into_diagnostic()
             .context("Failed to create encrypted private key")?;
-        let pub_key = keypair.public_key_to_pem().into_diagnostic()?;
+        let pub_key = keypair
+            .public_key_to_pem()
+            .into_diagnostic()?
+            .replace("\r\n", "\n");
 
         fs::write(priv_key_path, priv_key)
             .into_diagnostic()
@@ -97,7 +100,8 @@ impl SigningDriver for SigstoreDriver {
         let gen_pub = keypair
             .public_key_to_pem()
             .into_diagnostic()
-            .context("Failed to generate public key from private key")?;
+            .context("Failed to generate public key from private key")?
+            .replace("\r\n", "\n");
         debug!("Generated public key from private key");
         trace!("{gen_pub}");
 
@@ -105,7 +109,7 @@ impl SigningDriver for SigstoreDriver {
             debug!("Public and private key matches");
             Ok(())
         } else {
-            bail!("Private and public keys do not match.")
+            bail!("Private and public keys do not match.");
         }
     }
 
@@ -116,7 +120,7 @@ impl SigningDriver for SigstoreDriver {
             key,
         }: SignOpts,
     ) -> Result<()> {
-        trace!("SigstoreDriver::sign({image}, {metadata:?})");
+        trace!("SigstoreDriver::sign({image})");
 
         let Some(key) = key else {
             bail!("Private key is required to sign");
@@ -149,7 +153,7 @@ impl SigningDriver for SigstoreDriver {
         };
         debug!("Credentials retrieved");
 
-        let digests = metadata.all_digests();
+        let digests = metadata.all_digests()?;
         trace!("Found digests: {digests:#?}");
 
         let signature_layers = digests
@@ -158,7 +162,7 @@ impl SigningDriver for SigstoreDriver {
                 let image_ref = OciReference::with_digest(
                     image.registry().to_string(),
                     image.repository().to_string(),
-                    digest,
+                    digest.to_string(),
                 );
                 let (cosign_sig_image, cosign_digest) = ASYNC_RUNTIME
                     .block_on(client.triangulate(&image_ref, &auth))
@@ -215,24 +219,12 @@ impl SigningDriver for SigstoreDriver {
             PublicKeyVerifier::new(pub_key.as_bytes(), &signing_scheme).into_diagnostic()?;
         let verification_constraints: VerificationConstraintVec = vec![Box::new(verifier)];
 
-        debug!("Triangulating image");
         let auth = Auth::Anonymous;
-        let (cosign_signature_image, source_image_digest) = retry(2, 5, || {
+        let trusted_layers = retry(2, Duration::from_secs(5), || {
             ASYNC_RUNTIME
-                .block_on(client.triangulate(&image_digest, &auth))
+                .block_on(client.trusted_signature_layers(&auth, &image_digest))
                 .into_diagnostic()
                 .with_context(|| format!("Failed to triangulate image {image_digest}"))
-        })?;
-        trace!("{cosign_signature_image}, {source_image_digest}");
-
-        let trusted_layers = retry(2, 5, || {
-            ASYNC_RUNTIME
-                .block_on(client.trusted_signature_layers(
-                    &auth,
-                    &source_image_digest,
-                    &cosign_signature_image,
-                ))
-                .into_diagnostic()
         })?;
 
         sigstore::cosign::verify_constraints(&trusted_layers, verification_constraints.iter())

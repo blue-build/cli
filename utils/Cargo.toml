@@ -9,12 +9,13 @@ license.workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-base64 = "0.22.1"
-blake2 = "0.10.6"
-constcat = "0.6.1"
-directories = "6.0.0"
-docker_credential = "1.3.2"
-process_control = { version = "4.2.2", features = ["crossbeam-channel"] }
+base64 = "=0.23.1"
+blake2 = "=0.10.6"
+constcat = "=0.6.1"
+directories = "=6.0.0"
+docker_credential = "=1.4.0"
+process_control = { version = "=5.2.0" }
+shellexpand = { version = "=3.1.2", default-features = false, features = ["base-0"] }
 
 bon.workspace = true
 cached.workspace = true
@@ -27,13 +28,12 @@ miette.workspace = true
 nix = { workspace = true, features = ["user"] }
 oci-client.workspace = true
 rand.workspace = true
-reqwest.workspace = true
 semver = { workspace = true, features = ["serde"] }
 serde.workspace = true
-serde_json.workspace = true
 serde_yaml.workspace = true
 syntect.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["time"] }
 uuid.workspace = true
 which.workspace = true
 zeroize.workspace = true

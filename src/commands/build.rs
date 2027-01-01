@@ -1,4 +1,6 @@
 use std::{
+    collections::BTreeMap,
+    fs,
     num::NonZeroU32,
     ops::Not,
     path::{Path, PathBuf},
@@ -7,27 +9,29 @@ use std::{
 use blue_build_process_management::{
     drivers::{
         BuildChunkedOciDriver, BuildDriver, CiDriver, Driver, DriverArgs, InspectDriver,
-        RechunkDriver, SigningDriver,
+        PostBuildDriver, RechunkDriver, SigningDriver,
         opts::{
             BuildChunkedOciOpts, BuildRechunkTagPushOpts, BuildTagPushOpts, CheckKeyPairOpts,
-            CompressionType, GenerateImageNameOpts, GenerateTagsOpts, GetMetadataOpts, RechunkOpts,
-            SignVerifyOpts,
+            CompressionType, GenerateImageNameOpts, GenerateTagsOpts, GetMetadataOpts,
+            PostBuildDriverOpts, RechunkOpts, SignVerifyOpts,
         },
+        post_build::Chunkah,
         types::{BuildDriverType, RunDriverType},
     },
     logging::color_str,
 };
-use blue_build_recipe::Recipe;
+use blue_build_recipe::{Recipe, RecipeGetters};
 use blue_build_utils::{
     colors::gen_random_ansi_color,
     constants::{
-        ARCHIVE_SUFFIX, BB_BUILD_ARCHIVE, BB_BUILD_CHUNKED_OCI, BB_BUILD_CHUNKED_OCI_MAX_LAYERS,
-        BB_BUILD_NO_SIGN, BB_BUILD_PLATFORM, BB_BUILD_PUSH, BB_BUILD_RECHUNK,
+        ARCHIVE_SUFFIX, BB_BUILD_ARCHIVE, BB_BUILD_CHUNKAH, BB_BUILD_CHUNKAH_VERSION,
+        BB_BUILD_CHUNKED_OCI, BB_BUILD_CHUNKED_OCI_MAX_LAYERS, BB_BUILD_DIGESTFILE,
+        BB_BUILD_MAX_LAYERS, BB_BUILD_NO_SIGN, BB_BUILD_PLATFORM, BB_BUILD_PUSH, BB_BUILD_RECHUNK,
         BB_BUILD_RECHUNK_CLEAR_PLAN, BB_BUILD_REMOVE_BASE_IMAGE, BB_BUILD_RETRY_COUNT,
         BB_BUILD_RETRY_PUSH, BB_BUILD_SQUASH, BB_CACHE_LAYERS, BB_REGISTRY_NAMESPACE,
-        BB_SKIP_VALIDATION, BB_TEMPDIR, CONFIG_PATH, DEFAULT_MAX_LAYERS, RECIPE_FILE, RECIPE_PATH,
+        BB_SKIP_VALIDATION, BB_TEMPDIR, CONFIG_PATH, RECIPE_FILE, RECIPE_PATH,
     },
-    container::{ImageRef, Tag},
+    container::{Digest, ImageRef, Tag},
     credentials::{Credentials, CredentialsArgs},
     platform::Platform,
     tempdir, tempdir_in,
@@ -35,7 +39,7 @@ use blue_build_utils::{
 use bon::Builder;
 use clap::Args;
 use log::{debug, info, trace, warn};
-use miette::{Result, bail};
+use miette::{IntoDiagnostic, Result, miette};
 use oci_client::Reference;
 use rayon::prelude::*;
 
@@ -117,29 +121,39 @@ pub struct BuildCommand {
     #[builder(default)]
     squash: bool,
 
+    /// Uses Chunkah (https://github.com/coreos/chunkah) to rechunk the image,
+    /// allowing for smaller images and smaller updates.
+    #[arg(long, group = "any_rechunker", env = BB_BUILD_CHUNKAH)]
+    #[builder(default)]
+    chunkah: bool,
+
+    /// Chunkah tag or digest that should be used to rechunk the image.
+    /// Defaults to "latest" tag.
+    #[arg(long, requires = "chunkah", env = BB_BUILD_CHUNKAH_VERSION)]
+    chunkah_version: Option<String>,
+
     /// Uses `rpm-ostree compose build-chunked-oci` to rechunk the image,
     /// allowing for smaller images and smaller updates.
     ///
     /// WARN: This will increase the build-time
     /// and take up more space during build-time.
-    #[arg(long, env = BB_BUILD_CHUNKED_OCI)]
+    #[arg(long, group = "any_rechunker", env = BB_BUILD_CHUNKED_OCI)]
     #[builder(default)]
     build_chunked_oci: bool,
 
-    /// Maximum number of layers to use when rechunking. Requires `--build-chunked-oci`.
+    /// Maximum number of layers to use when rechunking with Chunkah or build-chunked-oci.
     #[arg(
         long,
-        default_value_t = DEFAULT_MAX_LAYERS,
-        env = BB_BUILD_CHUNKED_OCI_MAX_LAYERS,
-        requires = "build_chunked_oci"
+        env = BB_BUILD_MAX_LAYERS,
+        requires = "any_rechunker",
+        conflicts_with = "rechunk"
     )]
-    #[builder(default = DEFAULT_MAX_LAYERS)]
-    max_layers: NonZeroU32,
+    max_layers: Option<NonZeroU32>,
 
     /// Removes the base image from local storage and prunes unused podman containers
-    /// and volumes after the image is built, but before running build-chunked-oci.
+    /// and volumes after the image is built, but before running a rechunker.
     /// This frees up additional disk space.
-    #[arg(long, env = BB_BUILD_REMOVE_BASE_IMAGE, requires = "build_chunked_oci")]
+    #[arg(long, env = BB_BUILD_REMOVE_BASE_IMAGE, requires = "any_rechunker")]
     #[builder(default)]
     remove_base_image: bool,
 
@@ -152,7 +166,7 @@ pub struct BuildCommand {
     /// and take up more space during build-time.
     ///
     /// NOTE: This must be run as root!
-    #[arg(long, group = "archive_rechunk", env = BB_BUILD_RECHUNK)]
+    #[arg(long, group = "any_rechunker", group = "archive_rechunk", env = BB_BUILD_RECHUNK)]
     #[builder(default)]
     rechunk: bool,
 
@@ -180,6 +194,14 @@ pub struct BuildCommand {
     #[builder(default)]
     skip_validation: bool,
 
+    /// Print a json file containing a map of
+    /// images pushed and their digest.
+    ///
+    /// Example file format:
+    /// {"ghcr.io/blue-build/base-images/fedora-kinoite:latest": "sha256:abcdef..."}
+    #[arg(long, env = BB_BUILD_DIGESTFILE)]
+    digestfile: Option<PathBuf>,
+
     #[clap(flatten)]
     #[builder(default)]
     credentials: CredentialsArgs,
@@ -194,7 +216,7 @@ impl BlueBuildCommand for BuildCommand {
     fn try_run(&mut self) -> Result<()> {
         trace!("BuildCommand::try_run()");
 
-        Driver::init(if self.build_chunked_oci || self.rechunk {
+        Driver::init(if self.chunkah || self.build_chunked_oci || self.rechunk {
             DriverArgs::builder()
                 .build_driver(BuildDriverType::Podman)
                 .run_driver(RunDriverType::Podman)
@@ -207,12 +229,12 @@ impl BlueBuildCommand for BuildCommand {
 
         Credentials::init(self.credentials.clone());
 
-        if self.push && self.archive.is_some() {
-            bail!("You cannot use '--archive' and '--push' at the same time");
-        }
-
-        if self.rechunk && self.build_chunked_oci {
-            bail!("You cannot use '--rechunk' and '--build-chunked-oci' at the same time");
+        // Read old environment variable name for backwards compatibility
+        if self.build_chunked_oci
+            && self.max_layers.is_none()
+            && let Ok(max_layers) = std::env::var(BB_BUILD_CHUNKED_OCI_MAX_LAYERS)
+        {
+            self.max_layers = Some(max_layers.parse().into_diagnostic()?);
         }
 
         if self.push && !self.no_sign {
@@ -247,6 +269,8 @@ impl BlueBuildCommand for BuildCommand {
                         .path()
                         .join(blue_build_utils::generate_containerfile_path(recipe)?),
                 )
+                .maybe_registry(self.credentials.registry.as_ref())
+                .maybe_registry_namespace(self.registry_namespace.as_ref())
                 .skip_validation(self.skip_validation)
                 .maybe_platform(self.platform.first().copied())
                 .recipe(recipe)
@@ -266,20 +290,44 @@ impl BuildCommand {
             temp_dir.display()
         );
 
-        let images = recipe_paths
+        let results: Vec<(Vec<String>, Option<Digest>)> = recipe_paths
             .par_iter()
-            .try_fold(Vec::new, |mut images, recipe_path| -> Result<Vec<String>> {
-                images.extend(self.build(
+            .map(|recipe_path| -> Result<(Vec<String>, Option<Digest>)> {
+                self.build(
                     recipe_path,
                     &temp_dir.join(blue_build_utils::generate_containerfile_path(recipe_path)?),
-                )?);
-                Ok(images)
+                )
             })
-            .try_reduce(Vec::new, |mut init, image_names| {
-                let color = gen_random_ansi_color();
-                init.extend(image_names.iter().map(|image| color_str(image, color)));
-                Ok(init)
-            })?;
+            .collect::<Result<_>>()?;
+
+        if let Some(digestfile) = &self.digestfile
+            && self.push
+        {
+            let digests = results
+                .iter()
+                .filter_map(|(images, digest)| {
+                    let digest = digest.as_ref()?;
+                    let image = images.first()?;
+
+                    Some((image, digest))
+                })
+                .collect::<BTreeMap<_, _>>();
+            fs::write(
+                digestfile,
+                &serde_json::to_string(&digests).into_diagnostic()?,
+            )
+            .into_diagnostic()?;
+        }
+
+        let images =
+            results
+                .iter()
+                .map(|(images, _)| images)
+                .fold(Vec::new(), |mut init, image_names| {
+                    let color = gen_random_ansi_color();
+                    init.extend(image_names.iter().map(|image| color_str(image, color)));
+                    init
+                });
 
         info!(
             "Finished building:\n{}",
@@ -293,7 +341,11 @@ impl BuildCommand {
     }
 
     #[expect(clippy::too_many_lines)]
-    fn build(&self, recipe_path: &Path, containerfile: &Path) -> Result<Vec<String>> {
+    fn build(
+        &self,
+        recipe_path: &Path,
+        containerfile: &Path,
+    ) -> Result<(Vec<String>, Option<Digest>)> {
         trace!(
             "BuildCommand::build({}, {})",
             recipe_path.display(),
@@ -304,7 +356,7 @@ impl BuildCommand {
         let tags = &Driver::generate_tags(
             GenerateTagsOpts::builder()
                 .oci_ref(&recipe.base_image_ref()?)
-                .maybe_alt_tags(recipe.alt_tags.as_deref())
+                .maybe_alt_tags(recipe.get_alt_tags())
                 .maybe_platform(self.platform.first().copied())
                 .build(),
         )?;
@@ -315,7 +367,7 @@ impl BuildCommand {
 
         let image = &Driver::generate_image_name(
             GenerateImageNameOpts::builder()
-                .name(recipe.name.trim())
+                .name(recipe.get_name())
                 .maybe_registry(self.credentials.registry.as_deref())
                 .maybe_registry_namespace(self.registry_namespace.as_deref())
                 .maybe_tag(tags.first())
@@ -341,17 +393,7 @@ impl BuildCommand {
         });
         let cache_image = cache_image.as_ref();
 
-        let platforms = match &recipe.platforms {
-            None if self.platform.is_empty() => &vec![Platform::default()],
-            Some(platform) if platform.is_empty().not() && self.platform.is_empty() => {
-                &platform.clone()
-            }
-            _ => &self.platform.clone(),
-        };
-        assert!(
-            platforms.is_empty().not(),
-            "At least one platform must be built"
-        );
+        let platforms = &platforms(&self.platform, recipe.get_platforms());
 
         let secrets = &recipe.get_secrets();
 
@@ -361,13 +403,21 @@ impl BuildCommand {
                 ImageRef::from(PathBuf::from(format!(
                     "{}/{}.{ARCHIVE_SUFFIX}",
                     archive_dir.to_string_lossy().trim_end_matches('/'),
-                    recipe.name.to_lowercase().replace('/', "_"),
+                    recipe.get_name().to_lowercase().replace('/', "_"),
                 )))
             },
         );
 
+        let base_image = recipe.base_image_ref()?;
+        let base_digest =
+            Driver::get_metadata(GetMetadataOpts::builder().image(&base_image).build())?
+                .digest()
+                .to_owned();
+        let base_image_with_digest = base_digest.reference_digest(&base_image);
+
         let build_tag_opts = BuildTagPushOpts::builder()
             .image(&image_ref)
+            .base_image(&base_image_with_digest)
             .containerfile(containerfile)
             .platform(platforms)
             .squash(self.squash)
@@ -387,25 +437,48 @@ impl BuildCommand {
             build_tag_opts.build()
         };
 
-        let images = if self.build_chunked_oci {
-            let base_image = recipe.base_image_ref()?;
-            let base_digest =
-                Driver::get_metadata(GetMetadataOpts::builder().image(&base_image).build())?
-                    .digest()
-                    .to_owned();
-            let remove_base_image = self
-                .remove_base_image
-                .then_some(base_image.clone_with_digest(base_digest));
+        let (images, digest) = if self.chunkah {
+            let (chunkah_tag, chunkah_digest) =
+                self.chunkah_version
+                    .as_deref()
+                    .map_or((None, None), |chunkah_version| {
+                        const SHA256_LEN: usize = 32;
+                        // Assume the version string is a digest if it looks like a SHA-256 hash,
+                        // otherwise assume it's a tag.
+                        if chunkah_version.len() == SHA256_LEN
+                            && chunkah_version.chars().all(|c| c.is_ascii_hexdigit())
+                        {
+                            (None, Some(chunkah_version))
+                        } else {
+                            (Some(chunkah_version), None)
+                        }
+                    });
+
+            let post_build = Chunkah::builder()
+                .maybe_max_layers(self.max_layers)
+                .maybe_tag(chunkah_tag)
+                .maybe_digest(chunkah_digest)
+                .build();
+            Driver::build_tag_push_with_post_build(
+                opts,
+                PostBuildDriverOpts::builder()
+                    .post_build(&post_build)
+                    .remove_base_image(self.remove_base_image)
+                    .use_previous_image(!self.rechunk_clear_plan)
+                    .build(),
+            )?
+        } else if self.build_chunked_oci {
+            let remove_base_image = self.remove_base_image.then_some(&base_image_with_digest);
 
             let rechunk_opts = BuildChunkedOciOpts::builder()
-                .max_layers(self.max_layers)
+                .maybe_max_layers(self.max_layers)
                 .clear_plan(self.rechunk_clear_plan)
                 .build();
             Driver::build_rechunk_tag_push(
                 BuildRechunkTagPushOpts::builder()
                     .build_tag_push_opts(opts)
                     .rechunk_opts(rechunk_opts)
-                    .maybe_remove_base_image(remove_base_image.as_ref())
+                    .maybe_remove_base_image(remove_base_image)
                     .build(),
             )?
         } else if self.rechunk {
@@ -415,17 +488,21 @@ impl BuildCommand {
         };
 
         if self.push && !self.no_sign {
+            let digest_image = digest
+                .as_ref()
+                .ok_or_else(|| miette!("Digest is required when signing"))?
+                .reference_digest(image);
+
             Driver::sign_and_verify(
                 SignVerifyOpts::builder()
-                    .image(image)
+                    .image(&digest_image)
                     .retry_push(self.retry_push)
                     .retry_count(self.retry_count)
-                    .platforms(platforms)
                     .build(),
             )?;
         }
 
-        Ok(images)
+        Ok((images, digest))
     }
 
     fn rechunk(
@@ -436,7 +513,7 @@ impl BuildCommand {
         image_name: &Reference,
         cache_image: Option<&Reference>,
         platforms: &[Platform],
-    ) -> Result<Vec<String>, miette::Error> {
+    ) -> Result<(Vec<String>, Option<Digest>)> {
         trace!(
             "BuildCommand::rechunk({}, {recipe:?}, {tags:?}, {image_name}, {cache_image:?}, {platforms:?})",
             containerfile.display()
@@ -468,8 +545,8 @@ impl BuildCommand {
                 .compression(self.compression_format)
                 .base_digest(base_digest)
                 .repo(&Driver::get_repo_url()?)
-                .name(&recipe.name)
-                .description(&recipe.description)
+                .name(recipe.get_name())
+                .maybe_description(recipe.get_description())
                 .base_image(&base_image)
                 .maybe_tempdir(self.tempdir.as_deref())
                 .clear_plan(self.rechunk_clear_plan)
@@ -479,5 +556,73 @@ impl BuildCommand {
                 .labels(&labels)
                 .build(),
         )
+    }
+}
+
+fn platforms(cli_platforms: &[Platform], recipe_platforms: &[Platform]) -> Vec<Platform> {
+    let platforms = match (cli_platforms, recipe_platforms) {
+        ([], []) => vec![Platform::default()],
+        ([], recipe) => recipe.to_vec(),
+        (cli, _) => cli.to_vec(),
+    };
+    assert!(
+        platforms.is_empty().not(),
+        "At least one platform must be built"
+    );
+    platforms
+}
+
+#[cfg(test)]
+mod test {
+    use blue_build_utils::platform::Platform;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::no_cli_no_recipe(
+        &[],
+        &[],
+        &[Platform::default()]
+    )]
+    #[case::no_cli_recipe_single(
+        &[],
+        &[Platform::LinuxArm64],
+        &[Platform::LinuxArm64]
+    )]
+    #[case::cli_single_recipe_single(
+        &[Platform::LinuxAmd64],
+        &[Platform::LinuxArm64],
+        &[Platform::LinuxAmd64]
+    )]
+    #[case::cli_single_recipe_multi(
+        &[Platform::LinuxAmd64],
+        &[Platform::LinuxArm64, Platform::LinuxAmd64],
+        &[Platform::LinuxAmd64]
+    )]
+    #[case::cli_multi_recipe_single(
+        &[Platform::LinuxArm64, Platform::LinuxAmd64],
+        &[Platform::LinuxArm64],
+        &[Platform::LinuxArm64, Platform::LinuxAmd64]
+    )]
+    #[case::cli_multi_recipe_multi(
+        &[Platform::LinuxArm64, Platform::LinuxAmd64],
+        &[Platform::LinuxArm64, Platform::Linux386],
+        &[Platform::LinuxArm64, Platform::LinuxAmd64]
+    )]
+    #[case::cli_multi_no_recipe(
+        &[Platform::LinuxArm64, Platform::LinuxAmd64],
+        &[],
+        &[Platform::LinuxArm64, Platform::LinuxAmd64]
+    )]
+    #[case::no_cli_recipe_multi(
+        &[],
+        &[Platform::LinuxArm64, Platform::LinuxAmd64],
+        &[Platform::LinuxArm64, Platform::LinuxAmd64]
+    )]
+    fn platforms(
+        #[case] cli_plat: &[Platform],
+        #[case] recipe_plat: &[Platform],
+        #[case] expected: &[Platform],
+    ) {
+        pretty_assertions::assert_eq!(&*super::platforms(cli_plat, recipe_plat), expected);
     }
 }

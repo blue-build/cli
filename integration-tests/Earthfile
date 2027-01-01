@@ -1,7 +1,6 @@
 VERSION 0.8
-PROJECT blue-build/cli
 
-IMPORT github.com/earthly/lib/utils/dind AS dind
+IMPORT github.com/EarthBuild/lib/utils/dind AS dind
 
 all:
     BUILD +build
@@ -39,7 +38,7 @@ build-full:
     WITH DOCKER
         RUN --secret BB_PASSWORD=github/registry bluebuild build --push -S sigstore -vv recipes/recipe.yml
     END
-    
+
 switch:
     FROM +test-base
 
@@ -91,7 +90,7 @@ init:
         --no-git
 
 legacy-base:
-    FROM ../+blue-build-cli --RELEASE=false
+    FROM ../+blue-build-cli
     ENV BB_TEST_LOCAL_IMAGE=localhost/cli/test:latest
     ENV CLICOLOR_FORCE=1
 
@@ -106,7 +105,7 @@ legacy-base:
     ENV USER=root
 
 test-base:
-    FROM ../+blue-build-cli --RELEASE=false
+    FROM ../+blue-build-cli
     RUN git config --global user.email "you@example.com" && \
         git config --global user.name "Your Name"
 

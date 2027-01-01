@@ -10,8 +10,13 @@ use lazy_regex::regex;
 use miette::miette;
 use oci_client::Reference;
 use serde::{Deserialize, Serialize};
+use serde_yaml::Value;
 
-use crate::platform::Platform;
+use crate::{env_str::EnvString, platform::Platform};
+
+mod digest;
+
+pub use digest::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContainerId(pub String);
@@ -26,7 +31,7 @@ impl Deref for ContainerId {
 
 impl std::fmt::Display for ContainerId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.0)
+        write!(f, "{}", self.0)
     }
 }
 
@@ -48,7 +53,7 @@ impl Deref for MountId {
 
 impl std::fmt::Display for MountId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.0)
+        write!(f, "{}", self.0)
     }
 }
 
@@ -274,30 +279,38 @@ impl PartialEq<Reference> for ImageRef<'_> {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Tag(String);
+pub struct Tag(EnvString);
 
 impl Tag {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    #[must_use]
+    pub fn unexpanded(&self) -> &str {
+        self.0.unexpanded()
+    }
+}
+
+fn eval_tag(haystack: &EnvString) -> bool {
+    regex!(r"[\w][\w.-]{0,127}").is_match(haystack)
 }
 
 impl FromStr for Tag {
     type Err = miette::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let regex = regex!(r"[\w][\w.-]{0,127}");
-        regex
-            .is_match(s)
-            .then(|| Self(s.into()))
-            .ok_or_else(|| miette!("Invalid tag: {s}"))
+        let expanded = EnvString::from(s);
+        eval_tag(&expanded)
+            .then(|| Self(expanded.clone()))
+            .ok_or_else(|| miette!("Invalid tag: {expanded}"))
     }
 }
 
 impl std::fmt::Display for Tag {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.0)
+        write!(f, "{}", self.0)
     }
 }
 
@@ -317,24 +330,35 @@ impl<'de> Deserialize<'de> for Tag {
     where
         D: serde::Deserializer<'de>,
     {
-        Self::from_str(&String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+        let value = Value::deserialize(deserializer)?;
+
+        let expanded = EnvString::from(match value {
+            Value::Number(num) => num.to_string(),
+            Value::String(string) => string,
+            _ => return Err(serde::de::Error::custom("Value was not a string or number")),
+        });
+        if eval_tag(&expanded) {
+            Ok(Self(expanded))
+        } else {
+            Err(serde::de::Error::custom(format!("Invalid tag: {expanded}")))
+        }
     }
 }
 
 impl Default for Tag {
     fn default() -> Self {
-        Self(String::from("latest"))
+        Self(EnvString::from("latest"))
     }
 }
 
 impl From<Tag> for String {
     fn from(value: Tag) -> Self {
-        value.0
+        value.0.to_string()
     }
 }
 
 impl From<&Tag> for String {
     fn from(value: &Tag) -> Self {
-        value.0.clone()
+        value.0.to_string()
     }
 }

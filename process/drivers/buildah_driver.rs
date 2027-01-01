@@ -1,5 +1,13 @@
+use std::{
+    fs::{self, File},
+    process::Stdio,
+};
+
 use blue_build_utils::{
-    container::ContainerId, credentials::Credentials, secret::SecretArgs, semver::Version,
+    container::{ContainerId, Digest},
+    credentials::Credentials,
+    secret::SecretArgs,
+    semver::Version,
     sudo_cmd, tempdir,
 };
 use colored::Colorize;
@@ -14,8 +22,8 @@ use crate::logging::CommandLogging;
 use super::{
     BuildDriver, DriverVersion, ImageStorageDriver,
     opts::{
-        BuildOpts, ManifestCreateOpts, ManifestPushOpts, PruneOpts, PullOpts, PushOpts, TagOpts,
-        UntagOpts,
+        BuildOpts, InspectImageOpts, ManifestCreateOpts, ManifestPushOpts, PruneOpts, PullOpts,
+        PushOpts, TagOpts, UntagOpts,
     },
 };
 
@@ -57,6 +65,20 @@ impl BuildDriver for BuildahDriver {
     fn build(opts: BuildOpts) -> Result<()> {
         trace!("BuildahDriver::build({opts:#?})");
 
+        if let Some(base_image) = &opts.base_image {
+            debug!("Pulling image {base_image}");
+            // Pull with retries to reduce the chance of network/server issues causing an early
+            // build failure:
+            Self::pull(
+                PullOpts::builder()
+                    .image(base_image)
+                    .maybe_platform(opts.platform)
+                    .retry_count(3)
+                    .privileged(opts.privileged)
+                    .build(),
+            )?;
+        }
+
         let temp_dir = tempdir().wrap_err("Failed to create temporary directory for secrets")?;
 
         let command = sudo_cmd!(
@@ -70,7 +92,6 @@ impl BuildDriver for BuildahDriver {
                 "--platform",
                 platform.to_string(),
             ],
-            "--pull=always",
             if !opts.squash => "--layers",
             if opts.squash => "--squash",
             match opts.cache_from.as_ref() {
@@ -160,16 +181,20 @@ impl BuildDriver for BuildahDriver {
         Ok(())
     }
 
-    fn push(opts: PushOpts) -> Result<()> {
+    fn push(opts: PushOpts) -> Result<Digest> {
         trace!("BuildahDriver::push({opts:#?})");
 
         let image_str = opts.image.to_string();
+
+        let digestfile = tempdir()?;
+        let digestfile = digestfile.path().join("digest");
 
         let command = sudo_cmd!(
             prompt = SUDO_PROMPT,
             sudo_check = opts.privileged,
             "buildah",
             "push",
+            format!("--digestfile={}", digestfile.display()),
             format!(
                 "--compression-format={}",
                 opts.compression_type.unwrap_or_default()
@@ -187,7 +212,8 @@ impl BuildDriver for BuildahDriver {
         } else {
             bail!("Failed to push image {}", image_str.bold().red());
         }
-        Ok(())
+
+        fs::read_to_string(digestfile).into_diagnostic()?.parse()
     }
 
     fn pull(opts: PullOpts) -> Result<ContainerId> {
@@ -314,13 +340,18 @@ impl BuildDriver for BuildahDriver {
         Ok(())
     }
 
-    fn manifest_push(opts: ManifestPushOpts) -> Result<()> {
+    fn manifest_push(opts: ManifestPushOpts) -> Result<Digest> {
         let image = &opts.final_image.to_string();
+
+        let digestfile = tempdir()?;
+        let digestfile = digestfile.path().join("digest");
+
         let status = {
             let c = cmd!(
                 "buildah",
                 "manifest",
                 "push",
+                format!("--digestfile={}", digestfile.display()),
                 "--all",
                 if let Some(compression_fmt) = opts.compression_type => format!(
                     "--compression-format={compression_fmt}"
@@ -338,11 +369,30 @@ impl BuildDriver for BuildahDriver {
             bail!("Failed to create manifest for {}", opts.final_image);
         }
 
-        Ok(())
+        fs::read_to_string(digestfile).into_diagnostic()?.parse()
     }
 }
 
 impl ImageStorageDriver for BuildahDriver {
+    fn inspect_image(opts: InspectImageOpts) -> Result<Option<Vec<u8>>> {
+        let stdout = if let Some(output_path) = opts.output_path {
+            Stdio::from(File::create(output_path).into_diagnostic()?)
+        } else {
+            Stdio::piped()
+        };
+        let output = cmd!("buildah", "inspect", "--type", "image", "--", opts.image)
+            .stdout(stdout)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!("Failed to inspect image {}:\n{}", opts.image, stderr);
+        }
+
+        Ok(opts.output_path.is_none().then_some(output.stdout))
+    }
+
     fn remove_image(opts: super::opts::RemoveImageOpts) -> Result<()> {
         trace!("BuildahDriver::remove_image({opts:?})");
 
@@ -352,6 +402,7 @@ impl ImageStorageDriver for BuildahDriver {
                 sudo_check = opts.privileged,
                 "buildah",
                 "rmi",
+                "--",
                 opts.image.to_string(),
             );
             trace!("{c:?}");

@@ -1,4 +1,4 @@
-name: Earthly tag +build
+name: Tag Build
 
 permissions: {}
 
@@ -6,150 +6,69 @@ on:
   push:
     tags:
       - "v*.*.*"
+      - "v*.*.*-rc.*"
+      - "v*.*.*-beta.*"
+      - "v*.*.*-alpha.*"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   FORCE_COLOR: 1
+  CLICOLOR_FORCE: 1
+  RUST_LOG_STYLE: always
 
 jobs:
-  arm64-prebuild:
-    timeout-minutes: 60
-    runs-on: ubuntu-24.04-arm
-    permissions:
-      packages: write # write pacakges to ghcr
-
-    steps:
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
-        with:
-          use-cache: false
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-        if: github.token != null
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Run build
-        id: build
-        run: |
-          earthly --ci --push -P +prebuild
-
-  amd64-prebuild:
-    timeout-minutes: 60
+  latest-detection:
     runs-on: ubuntu-latest
+    environment: signing
     permissions:
-      packages: write # write pacakges to ghcr
-
-    steps:
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
-        with:
-          use-cache: false
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-        if: github.token != null
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Run build
-        id: build
-        run: |
-          earthly --ci --push -P +prebuild
-
-  build-images:
-    permissions:
-      packages: write # write pacakges to ghcr
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
+      contents: read
     outputs:
-      digests: ${{ steps.image_manifest_metadata.outputs.digests }}
-    needs:
-      - arm64-prebuild
-      - amd64-prebuild
-
+      latest: ${{ steps.check-latest.outputs.latest }}
     steps:
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
-
-      # Setup repo and add caching
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: dtolnay/rust-toolchain@5d458579430fc14a04a08a1e7d3694f545e91ce6 # stable
-      - uses: earthly/actions-setup@43211c7a0eae5344d6d79fb4aaf209c8f8866203 # v1.0.13
-        with:
-          use-cache: false
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Run build
+        id: check-latest
         env:
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ github.token }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
         run: |
-          LATEST_TAG=$(git describe --tags `git rev-list --tags --max-count=1`)
           CARGO_PACKAGE_VERSION="v$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "blue-build") .version')"
-          LATEST=$(test "$CARGO_PACKAGE_VERSION" = "$LATEST_TAG" && echo true || echo false)
-          earthly --secret COSIGN_PRIVATE_KEY \
-            --secret GH_ACTOR --secret GH_TOKEN \
-            --push --ci -P +build-images-all \
-            --TAGGED="true" --LATEST="$LATEST"
-          earthly \
-            --artifact +sign-all/digest-list ./digest-list \
-            --TAGGED="true" --LATEST="$LATEST"
+          LATEST="false"
 
-      - name: Install regctl
-        uses: regclient/actions/regctl-installer@f3c6d87835906c175eb6ccfc18b348b69bb447e7 # main # zizmor: ignore[stale-action-refs] regctl does not publish tags
+          if ! grep -qE 'rc|beta|alpha' <<<"$CARGO_PACKAGE_VERSION"; then
+            LATEST_TAG=$(git describe --tags `git rev-list --tags --max-count=1`)
 
-      - name: Store image digest info
-        id: image_manifest_metadata
-        run: |
-          digest_list_json=$(jq -Rc '[ inputs | split(",") | {"image_ref":.[0],"image_digest":.[1]} ]' ./digest-list)
-          echo "digests=$digest_list_json" >> $GITHUB_OUTPUT
-
-  provenance:
-    needs: [build-images]
+            if [ "$CARGO_PACKAGE_VERSION" = "$LATEST_TAG" ]; then
+              LATEST="true"
+            fi
+          fi
+          echo "latest=$LATEST" >> $GITHUB_OUTPUT
+  build:
+    uses: $/.github/workflows/build.yml
+    needs:
+      - latest-detection
     permissions:
-      actions: read # for detecting the Github Actions environment.
-      id-token: write # for creating OIDC tokens for signing.
-      packages: write # for uploading attestations.
-    strategy:
-      matrix:
-        include: ${{ fromJson(needs.build-images.outputs.digests) }}
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
+      contents: read # read repo contents
+      packages: write # write package to ghcr
+      id-token: write # docker auth
+      actions: read # Provenance
     with:
-      image: ${{ matrix.image_ref }}
-      digest: ${{ matrix.image_digest }}
-      registry-username: ${{ github.actor }}
+      repo: ${{ github.repository }}
+      ref: ${{ github.ref }}
+      is_tag: true
+      is_latest: ${{ fromJSON(needs.latest-detection.outputs.latest) }}
+      trusted: true
     secrets:
-      registry-password: ${{ secrets.GITHUB_TOKEN }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}

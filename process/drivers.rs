@@ -19,11 +19,11 @@ use blue_build_utils::{
     constants::{
         BB_BOOT_DRIVER, BB_BUILD_DRIVER, BB_INSPECT_DRIVER, BB_RUN_DRIVER, BB_SIGNING_DRIVER,
     },
-    container::{ContainerId, ImageRef, MountId, Tag},
+    container::{ContainerId, Digest, ImageRef, MountId, Tag},
     semver::Version,
 };
 use bon::{Builder, bon};
-use cached::proc_macro::cached;
+use cached::cached;
 use clap::Args;
 use colored::Colorize;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -36,9 +36,9 @@ use crate::{logging::Logger, signal_handler::DetachedContainer};
 use opts::{
     BuildChunkedOciOpts, BuildOpts, BuildRechunkTagPushOpts, BuildTagPushOpts, CheckKeyPairOpts,
     ContainerOpts, CopyOciOpts, CreateContainerOpts, GenerateImageNameOpts, GenerateKeyPairOpts,
-    GenerateTagsOpts, GetMetadataOpts, ManifestCreateOpts, ManifestPushOpts, PruneOpts, PullOpts,
-    PushOpts, RechunkOpts, RemoveContainerOpts, RemoveImageOpts, RunOpts, SignOpts, SwitchOpts,
-    TagOpts, UntagOpts, VerifyOpts, VolumeOpts,
+    GenerateTagsOpts, GetMetadataOpts, InspectImageOpts, ManifestCreateOpts, ManifestPushOpts,
+    PostBuildDriverOpts, PruneOpts, PullOpts, PushOpts, RechunkOpts, RemoveContainerOpts,
+    RemoveImageOpts, RunOpts, SignOpts, SwitchOpts, TagOpts, UntagOpts, VerifyOpts, VolumeOpts,
 };
 use types::{
     BootDriverType, BuildDriverType, CiDriverType, ImageMetadata, InspectDriverType, RunDriverType,
@@ -67,6 +67,7 @@ mod local_driver;
 mod oci_client_driver;
 pub mod opts;
 mod podman_driver;
+pub mod post_build;
 mod rpm_ostree_driver;
 mod rpm_ostree_runner;
 mod sigstore_driver;
@@ -266,7 +267,6 @@ impl Driver {
 }
 
 #[cached(
-    result = true,
     key = "String",
     convert = r#"{ oci_ref.to_string() }"#,
     sync_writes = "by_key"
@@ -287,11 +287,8 @@ fn get_version_run_image(oci_ref: &Reference) -> Result<Version> {
     );
     progress.enable_steady_tick(Duration::from_millis(100));
 
-    let should_remove = if matches!(Driver::get_run_driver(), RunDriverType::Docker) {
-        !Driver::list_images(false)?.contains(oci_ref)
-    } else {
-        false
-    };
+    let should_remove = matches!(Driver::get_run_driver(), RunDriverType::Docker)
+        && !Driver::list_images(false)?.contains(oci_ref);
 
     let output = Driver::run_output(
         RunOpts::builder()
@@ -345,6 +342,10 @@ macro_rules! impl_build_driver {
 }
 
 impl ImageStorageDriver for Driver {
+    fn inspect_image(opts: InspectImageOpts) -> Result<Option<Vec<u8>>> {
+        impl_build_driver!(inspect_image(opts))
+    }
+
     fn remove_image(opts: RemoveImageOpts) -> Result<()> {
         impl_build_driver!(remove_image(opts))
     }
@@ -367,7 +368,7 @@ impl BuildDriver for Driver {
         impl_build_driver!(untag(opts))
     }
 
-    fn push(opts: PushOpts) -> Result<()> {
+    fn push(opts: PushOpts) -> Result<Digest> {
         impl_build_driver!(push(opts))
     }
 
@@ -387,12 +388,21 @@ impl BuildDriver for Driver {
         impl_build_driver!(manifest_create(opts))
     }
 
-    fn manifest_push(opts: ManifestPushOpts) -> Result<()> {
+    fn manifest_push(opts: ManifestPushOpts) -> Result<Digest> {
         impl_build_driver!(manifest_push(opts))
     }
 
-    fn build_tag_push(opts: BuildTagPushOpts) -> Result<Vec<String>> {
+    fn build_tag_push(opts: BuildTagPushOpts) -> Result<(Vec<String>, Option<Digest>)> {
         impl_build_driver!(build_tag_push(opts))
+    }
+}
+
+impl PostBuildDriver for Driver {
+    fn build_tag_push_with_post_build(
+        opts: BuildTagPushOpts,
+        pb_opts: PostBuildDriverOpts,
+    ) -> Result<(Vec<String>, Option<Digest>)> {
+        PodmanDriver::build_tag_push_with_post_build(opts, pb_opts)
     }
 }
 
@@ -429,7 +439,9 @@ impl SigningDriver for Driver {
 
 impl InspectDriver for Driver {
     fn get_metadata(opts: GetMetadataOpts) -> Result<ImageMetadata> {
-        OciClientDriver::get_metadata(opts)
+        blue_build_utils::retry(2, Duration::from_secs(5), || {
+            OciClientDriver::get_metadata(opts)
+        })
     }
 }
 
@@ -519,7 +531,10 @@ impl BuildChunkedOciDriver for Driver {
         PodmanDriver::manifest_create_with_runner(runner, opts)
     }
 
-    fn manifest_push_with_runner(runner: &RpmOstreeRunner, opts: ManifestPushOpts) -> Result<()> {
+    fn manifest_push_with_runner(
+        runner: &RpmOstreeRunner,
+        opts: ManifestPushOpts,
+    ) -> Result<Digest> {
         PodmanDriver::manifest_push_with_runner(runner, opts)
     }
 
@@ -540,7 +555,9 @@ impl BuildChunkedOciDriver for Driver {
         PodmanDriver::build_chunked_oci(runner, unchunked_image, final_image, opts)
     }
 
-    fn build_rechunk_tag_push(opts: BuildRechunkTagPushOpts) -> Result<Vec<String>> {
+    fn build_rechunk_tag_push(
+        opts: BuildRechunkTagPushOpts,
+    ) -> Result<(Vec<String>, Option<Digest>)> {
         PodmanDriver::build_rechunk_tag_push(opts)
     }
 }
@@ -560,13 +577,13 @@ impl ContainerMountDriver for Driver {
 }
 
 impl OciCopy for Driver {
-    fn copy_oci(&self, opts: CopyOciOpts) -> Result<()> {
+    fn copy_oci(&self, opts: CopyOciOpts) -> Result<Digest> {
         SkopeoDriver.copy_oci(opts)
     }
 }
 
 impl RechunkDriver for Driver {
-    fn rechunk(opts: RechunkOpts) -> Result<Vec<String>> {
+    fn rechunk(opts: RechunkOpts) -> Result<(Vec<String>, Option<Digest>)> {
         PodmanDriver::rechunk(opts)
     }
 }
@@ -577,7 +594,9 @@ macro_rules! impl_boot_driver {
             #[cfg(feature = "bootc")]
             BootDriverType::Bootc => BootcDriver::$func($($args,)*),
             BootDriverType::RpmOstree => RpmOstreeDriver::$func($($args,)*),
-            BootDriverType::None => ::miette::bail!("Cannot perform boot operation when no boot driver exists."),
+            BootDriverType::None => {
+                ::miette::bail!("Cannot perform boot operation when no boot driver exists.");
+            },
         }
     };
 }
