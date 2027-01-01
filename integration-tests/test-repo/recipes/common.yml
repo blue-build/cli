@@ -172,6 +172,16 @@ modules:
     snippets:
       - '[ "$(cat /var/cache/private/cache_test.txt)" == "Cache Test" ]'
 
+  # locked cache mount defined at recipe should be available in all module runs
+  - type: script
+    snippets:
+      - '[ -d /var/cache/locked ]'
+      - 'echo "Locked Cache Test" > /var/cache/locked/cache_test.txt'
+
+  - type: script
+    snippets:
+      - '[ "$(cat /var/cache/locked/cache_test.txt)" == "Locked Cache Test" ]'
+
   # test bind mounts
   - type: script
     mounts:

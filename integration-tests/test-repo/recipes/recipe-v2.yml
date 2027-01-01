@@ -17,6 +17,10 @@ mounts:
     sharing: shared
     id: private-cache
     destination: /var/cache/private
+  - type: cache
+    sharing: locked
+    id: locked-cache
+    destination: /var/cache/locked
 stages:
   - from-file: stages.yml
 modules:
