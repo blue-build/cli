@@ -12,6 +12,11 @@ metadata:
 spec:
   tool-versions:
     blue-build-tag: none
+mounts:
+  - type: cache
+    sharing: shared
+    id: private-cache
+    destination: /var/cache/private
 stages:
   - from-file: stages.yml
 modules:

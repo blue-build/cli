@@ -6,6 +6,11 @@ base-image: ${BASE_REGISTRY:-quay.io}/fedora/fedora-bootc
 blue-build-tag: none
 cosign-version: none
 image-version: ${VERSION}
+mounts:
+  - type: cache
+    sharing: shared
+    id: private-cache
+    destination: /var/cache/private
 stages:
   - from-file: stages.yml
 modules:
