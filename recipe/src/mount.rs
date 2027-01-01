@@ -73,6 +73,8 @@ impl std::fmt::Display for Mount {
                 write!(f, "type=bind,source={source},dst={destination}")?;
                 if *readonly {
                     write!(f, ",readonly")?;
+                } else {
+                    write!(f, ",rw")?;
                 }
             }
             Self::Tmpfs { destination, size } => {
