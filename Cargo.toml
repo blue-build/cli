@@ -19,7 +19,7 @@ comlexr = "=1.5.0"
 indexmap = { version = "=2.15.0", features = ["serde"] }
 indicatif = { version = "=0.18.6", features = ["improved_unicode", "rayon"] }
 lazy-regex = "=3.6.1"
-log = "=0.4.34"
+log = "=0.4.35"
 miette = "=7.6.0"
 nix = { version = "=0.31.3" }
 oci-client = { version = "=0.17.0", default-features = false, features = ["rustls-tls"] }
