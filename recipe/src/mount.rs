@@ -1,14 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+/// The sharing mode for a cache mount.
+///
+/// Only `shared` and `locked` are supported: buildah's cache mounts
+/// reject any other value, including `private`.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub enum MountCacheSharing {
     /// The cache is shared between all builds.
     #[serde(rename = "shared")]
     Shared,
-
-    /// The cache is private to the current build.
-    #[serde(rename = "private")]
-    Private,
 
     /// The cache is shared between builds, but only one build can use it at a time.
     #[serde(rename = "locked")]
@@ -18,7 +18,6 @@ impl std::fmt::Display for MountCacheSharing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Shared => write!(f, "shared"),
-            Self::Private => write!(f, "private"),
             Self::Locked => write!(f, "locked"),
         }
     }

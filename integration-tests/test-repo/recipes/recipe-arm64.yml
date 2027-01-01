@@ -8,7 +8,7 @@ platforms:
   - linux/arm64
 mounts:
   - type: cache
-    sharing: private
+    sharing: shared
     id: private-cache
     destination: /var/cache/private
 stages:

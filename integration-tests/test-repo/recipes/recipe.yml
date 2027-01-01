@@ -8,7 +8,7 @@ cosign-version: none
 image-version: latest
 mounts:
   - type: cache
-    sharing: private
+    sharing: shared
     id: private-cache
     destination: /var/cache/private
 stages:
