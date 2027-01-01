@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.46] - 2027-01-01
+
+### Miscellaneous Tasks
+
+- Have bootc feature be default
+
 ## [0.9.45] - 2026-12-31
 
 ### Bug Fixes
@@ -23,6 +29,7 @@ All notable changes to this project will be documented in this file.
 
 - Bump deps and narrow included features to resolve findings (#927)
 - Update lockfile
+- Release
 
 ## [0.9.44] - 2026-12-25
 

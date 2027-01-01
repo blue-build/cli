@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "blue-build"
-version = "0.9.45"
+version = "0.9.46"
 dependencies = [
  "async-trait",
  "blue-build-process-management",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "blue-build-process-management"
-version = "0.9.45"
+version = "0.9.46"
 dependencies = [
  "anyhow",
  "blue-build-utils",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "blue-build-recipe"
-version = "0.9.45"
+version = "0.9.46"
 dependencies = [
  "blue-build-utils",
  "bon",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "blue-build-template"
-version = "0.9.45"
+version = "0.9.46"
 dependencies = [
  "askama",
  "blue-build-recipe",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "blue-build-utils"
-version = "0.9.45"
+version = "0.9.46"
 dependencies = [
  "base64 0.23.1",
  "blake2",

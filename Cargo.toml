@@ -7,7 +7,7 @@ edition = "2024"
 repository = "https://github.com/blue-build/cli"
 license = "Apache-2.0"
 categories = ["command-line-utilities"]
-version = "0.9.45"
+version = "0.9.46"
 
 [workspace.dependencies]
 bon = "=3.9.3"
@@ -74,10 +74,10 @@ pre-release-replacements = [
 
 [dependencies]
 async-trait = "=0.1.92"
-blue-build-recipe = { version = "=0.9.45", path = "./recipe" }
-blue-build-template = { version = "=0.9.45", path = "./template" }
-blue-build-utils = { version = "=0.9.45", path = "./utils" }
-blue-build-process-management = { version = "=0.9.45", path = "./process" }
+blue-build-recipe = { version = "=0.9.46", path = "./recipe" }
+blue-build-template = { version = "=0.9.46", path = "./template" }
+blue-build-utils = { version = "=0.9.46", path = "./utils" }
+blue-build-process-management = { version = "=0.9.46", path = "./process" }
 clap-verbosity-flag = "=3.0.4"
 clap_complete = "=4.6.12"
 clap_complete_nushell = "=4.6.2"
