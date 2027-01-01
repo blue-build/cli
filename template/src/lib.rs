@@ -62,9 +62,12 @@ impl ContainerFileTemplate<'_> {
     }
 
     fn user_mounts(&self, module: &ModuleRequiredFields) -> String {
-        let mut s = self.recipe.get_mounts().iter().chain(module.mounts.iter()).fold(
-            String::new(),
-            |mut acc, mount| {
+        let mut s = self
+            .recipe
+            .get_mounts()
+            .iter()
+            .chain(module.mounts.iter())
+            .fold(String::new(), |mut acc, mount| {
                 let suffix: &str = match self.build_engine {
                     BuildEngine::Oci => mount.oci_suffix(),
                     BuildEngine::Docker => "",
@@ -72,8 +75,7 @@ impl ContainerFileTemplate<'_> {
 
                 writeln!(acc, "--mount={mount}{suffix} \\").unwrap();
                 acc
-            },
-        );
+            });
         s.pop(); // Avoid trailing newline
         s
     }
