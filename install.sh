@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-VERSION=v0.9.46
+VERSION=v0.9.47
 PROJECT="blue-build/cli"
 
 # Container runtime

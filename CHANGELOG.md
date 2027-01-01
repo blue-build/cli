@@ -2,11 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.9.46] - 2027-01-01
+## [0.9.47] - 2027-01-01
 
 ### Miscellaneous Tasks
 
 - Have bootc feature be default
+- Release
+- Make sure to pull before release
 
 ## [0.9.45] - 2026-12-31
 
