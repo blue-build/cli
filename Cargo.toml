@@ -83,7 +83,7 @@ clap_complete = "=4.6.12"
 clap_complete_nushell = "=4.6.2"
 fuzzy-matcher = "=0.3.7"
 jsonschema = { version = "=0.50.1", features = ["resolve-async"] }
-open = "=5.4.1"
+open = "=5.4.5"
 os_info = "=3.15.0"
 requestty = { version = "=0.6.3", features = ["macros", "termion"] }
 rust-embed = { version = "=8.12.0", features = ["debug-embed", "compression", "deterministic-timestamps"] }
