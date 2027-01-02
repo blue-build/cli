@@ -108,7 +108,7 @@ pub const SUDO_ASKPASS: &str = "SUDO_ASKPASS";
 // Misc
 pub const BLUE_BUILD: &str = "bluebuild";
 pub const BUILD_SCRIPTS_IMAGE_REF: &str = "ghcr.io/blue-build/cli/build-scripts";
-pub const BLUE_BUILD_DEFAULT_IMAGE: &str = "ghcr.io/blue-build/base-images/fedora-base:latest@sha256:c92f7831f1d4122c55f22d85436904d80fba0cee0e275f9975e7ce1d4e5a84ae";
+pub const BLUE_BUILD_DEFAULT_IMAGE: &str = "ghcr.io/blue-build/base-images/fedora-base:latest@sha256:3f77a4761119da22fc7ccfddf40eb1b217d4be983363c8843513cb53784a71a8";
 pub const BLUE_BUILD_IMAGE_REF: &str = "ghcr.io/blue-build/cli";
 pub const BLUE_BUILD_MODULE_IMAGE_REF: &str = "ghcr.io/blue-build/modules";
 pub const BLUE_BUILD_SCRIPTS_DIR_IGNORE: &str = "/.bluebuild-scripts_*";
